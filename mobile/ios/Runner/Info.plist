@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Aether</string>
+	<key>CFBundleName</key>
+	<string>aether_app</string>
+	<key>CFBundleShortVersionString</key>
+	<string>5.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>500</string>
+	<key>MinimumOSVersion</key>
+	<string>13.0</string>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>UIStatusBarHidden</key>
+	<false/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+	</array>
+
+	<!-- Custom scheme: aether://book/<code> -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.aetherschedule.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aether</string>
+			</array>
+		</dict>
+	</array>
+
+	<!-- Universal Links — host must serve /.well-known/apple-app-site-association
+	     (backend ships it). Team ID is injected per build profile. -->
+	<key>AssociatedDomains</key>
+	<array>
+		<string>applinks:link.aetherschedule.com</string>
+	</array>
+
+	<!-- Secure storage (Keychain sharing optional) + photo picker usage strings -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Aether uses your photo library to attach covers and publish business videos and stories.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Aether uses the camera to record business videos and stories.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,180 @@
+# Rendered by entrypoint with envsubst (SITE_URL / CUSTOM_DOMAINS).
+# Security headers, reverse proxy for Django + FastAPI, static SPA,
+# SSE-friendly engine route, TLS-ready (enable the 443 server block).
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name ${SITE_HOST} ${CUSTOM_DOMAINS};
+
+    # --- security headers -------------------------------------------------
+    # NOTE: nginx add_header inheritance — any location that declares its own
+    # add_header loses ALL server-level ones, so every such location below
+    # re-declares this full set.
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    # 4.1: frame-ancestors is 'self' at server level. The previous ' *' let ANY
+    # origin iframe the whole app (clickjacking on /dashboard, /org, console
+    # pages) and silently overrode X-Frame-Options. The widget surface that
+    # genuinely needs third-party framing (public /book/ pages) re-opens it in
+    # its own location below.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+    # Uncomment once TLS is terminated on this server:
+    # add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+
+    # --- FastAPI scheduling engine (SSE: disable buffering) ---------------
+    # proxy_set_header is re-declared here because declaring Connection would
+    # otherwise drop the http-level header set (nginx inheritance rules).
+    location /api/v1/sched/ {
+        proxy_pass http://fastapi:8001;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
+        proxy_set_header Connection '';
+        chunked_transfer_encoding off;
+    }
+
+    # --- public, high-volume API surface (rate-limited at the edge) --------
+    location ~ ^/api/v1/public/ {
+        limit_req zone=public_api burst=60 nodelay;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- captcha challenges (proof-of-work; rate-limited like public API) --
+    location ~ ^/api/v1/captcha/ {
+        limit_req zone=public_api burst=60 nodelay;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- auth endpoints (stricter per-IP budget against credential stuffing)
+    location ~ ^/api/v1/auth/ {
+        limit_req zone=auth_api burst=10 nodelay;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- developer platform API (per-key limits apply app-side; this is the
+    # --- coarse per-IP edge budget)
+    location ~ ^/api/v1/dev/ {
+        limit_req zone=public_api burst=60 nodelay;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- mobile app API (feed/chat/booking) — media uploads get a bigger body
+    location ~ ^/api/v1/mobile/ {
+        client_max_body_size 120m;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 300s;
+    }
+
+    # --- mobile deep links: universal links land on the Django linker ------
+    location ~ ^/(\.well-known/(assetlinks\.json|apple-app-site-association)|b/[A-Za-z0-9]+)$ {
+        proxy_pass http://django:8000;
+        proxy_read_timeout 60s;
+    }
+
+    # --- avatar uploads: read-only image serving (GET/HEAD only) -----------
+    location ^~ /uploads/ {
+        limit_except GET { deny all; }
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- Django app API ----------------------------------------------------
+    location ~ ^/(api|static|healthz|robots\.txt|feeds|accounts)/ {
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- v3.2 developer platform: MCP (SSE channel) + live availability ----
+    # Long-lived, no buffering: MCP GET /api/v1/dev/mcp and the engine SSE both
+    # stream; Django serves the MCP endpoint, the engine the /sched/ paths.
+    # Headers re-declared for the same inheritance reason as /api/v1/sched/.
+    location = /api/v1/dev/mcp {
+        proxy_pass http://django:8000;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
+        proxy_set_header Connection '';
+    }
+
+    # --- stealth: staff admin / control endpoints are never indexed --------
+    location ~ ^/(${DJANGO_ADMIN_URL})/ {
+        # strict per-IP budget on the Django admin login path.
+        limit_req zone=auth_api burst=10 nodelay;
+        # this location adds its own header → re-declare the full server set
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        # Uncomment once TLS is terminated on this server:
+        # add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+        proxy_pass http://django:8000;
+        proxy_read_timeout 120s;
+    }
+
+    # --- public booking pages: the only framable surface -------------------
+    # The embeddable widget (widget.js) iframes /book/... from merchant sites,
+    # so this location re-declares the header set with frame-ancestors *;
+    # everything else stays SAMEORIGIN (server block above).
+    location ^~ /book/ {
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors *; base-uri 'self'; form-action 'self'" always;
+        proxy_pass http://frontend:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
+    }
+
+    # --- static SPA --------------------------------------------------------
+    location / {
+        proxy_pass http://frontend:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
+    }
+}
+
+# --- TLS-ready production block -----------------------------------------
+# Provision certs into /etc/nginx/certs (Let's Encrypt certbot or self-signed
+# via scripts/gen_self_signed_cert.sh), mount them, then uncomment:
+#
+# server {
+#     listen 443 ssl http2;
+#     server_name ${SITE_HOST};
+#     ssl_certificate     /etc/nginx/certs/fullchain.pem;
+#     ssl_certificate_key /etc/nginx/certs/privkey.pem;
+#     ssl_protocols TLSv1.2 TLSv1.3;
+#     ssl_ciphers HIGH:!aNULL:!MD5;
+#     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+#     # ... same locations as the port-80 server ...
+# }

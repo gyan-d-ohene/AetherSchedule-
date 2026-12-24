@@ -1,0 +1,64 @@
+{% extends "admin/base.html" %}
+{% comment %}
+Platform-administration chrome for the hardened AetherAdminSite. Extends the
+standard Django admin base so every built-in page (changelists, forms, auth)
+keeps its behaviour; we add the operator sub-navigation and the role banner.
+{% endcomment %}
+{% load i18n %}
+
+{% block branding %}
+<div class="aether-brand">
+  <h1 id="site-name"><a href="{% url 'admin:index' %}">AetherSchedule — Platform Administration</a></h1>
+</div>
+{% endblock %}
+
+{% block nav-global %}
+{% if user.is_authenticated %}
+<nav class="aether-ops-nav" aria-label="Platform operations">
+  <a href="{% url 'admin:ops-overview' %}">Overview</a>
+  <a href="{% url 'admin:ops-reports' %}">Reports</a>
+  {% if aether_role == "superadmin" %}
+    <a href="{% url 'admin:ops-configuration' %}">Configuration</a>
+    <a href="{% url 'admin:ops-security' %}">Security</a>
+    <a href="{% url 'admin:ops-operators' %}">Operators</a>
+  {% endif %}
+  <a href="{% url 'admin:ops-health' %}">Health</a>
+  <a href="{% url 'admin:ops-ai' %}">AI console</a>
+  <a href="{% url 'admin:ops-devplatform' %}">Developer platform</a>
+  <a href="{% url 'admin:ops-search' %}">Search</a>
+</nav>
+<div class="aether-role-banner">
+  <span>Signed in as <strong>{{ user.email }}</strong></span>
+  <span>Role: <strong>{{ aether_role }}</strong></span>
+  <span>{{ aether_now }}</span>
+</div>
+<style>
+  .aether-ops-nav { background:#0b1220; padding:8px 16px; display:flex; gap:18px; flex-wrap:wrap; }
+  .aether-ops-nav a { color:#93c5fd; font-weight:600; font-size:13px; text-decoration:none; }
+  .aether-ops-nav a:hover { color:#bfdbfe; text-decoration:underline; }
+  .aether-role-banner { display:flex; gap:16px; padding:8px 16px; background:#111827; color:#9ca3af;
+                        font-size:12px; border-bottom:1px solid #1f2937; }
+  .aether-role-banner strong { color:#f9fafb; }
+  .aether-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin:0 0 24px; }
+  .aether-kpi { background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:16px 18px; }
+  .aether-kpi .kpi-value { font-size:26px; font-weight:800; color:#111827; }
+  .aether-kpi .kpi-label { font-size:12px; color:#6b7280; margin-top:4px; }
+  .aether-ops-cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-bottom:28px; }
+  .aether-ops-card { display:block; background:#fff; border:1px solid #e5e7eb; border-radius:10px;
+                     padding:14px 16px; text-decoration:none; }
+  .aether-ops-card:hover { border-color:#4f46e5; }
+  .aether-ops-card .card-title { font-weight:700; color:#1d4ed8; font-size:14px; }
+  .aether-ops-card .card-desc { color:#6b7280; font-size:12px; margin-top:4px; }
+  .aether-table { width:100%; border-collapse:collapse; margin:12px 0 24px; background:#fff; }
+  .aether-table th, .aether-table td { border:1px solid #e5e7eb; padding:8px 10px; font-size:13px;
+                                       text-align:left; vertical-align:top; }
+  .aether-table th { background:#f3f4f6; font-weight:700; }
+  .aether-table tr:nth-child(even) td { background:#f9fafb; }
+  .aether-note { background:#fef3c7; border:1px solid #fcd34d; padding:10px 14px; border-radius:8px;
+                 font-size:13px; margin-bottom:18px; }
+  .aether-ok { background:#ecfdf5; border:1px solid #6ee7b7; padding:10px 14px; border-radius:8px;
+               font-size:13px; margin-bottom:18px; }
+  .aether-danger { background:#fef2f2; border:1px solid #fca5a5; padding:14px; border-radius:8px; margin-bottom:18px; }
+</style>
+{% endif %}
+{% endblock %}

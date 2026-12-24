@@ -1,0 +1,42 @@
+# Local development overrides — auto-merged by `docker compose up`.
+# Hot reload, exposed ports, runserver/uvicorn --reload.
+services:
+  django:
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    volumes:
+      - ./backend:/app/backend
+      - ./shared:/app/shared
+
+  fastapi:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+    volumes:
+      - ./engine:/app/engine
+      - ./shared:/app/shared
+
+  celery-worker:
+    command: ["celery", "-A", "config", "worker", "-l", "debug", "--concurrency", "2"]
+    volumes:
+      - ./backend:/app/backend
+      - ./shared:/app/shared
+
+  celery-beat:
+    volumes:
+      - ./backend:/app/backend
+      - ./shared:/app/shared
+
+  postgres:
+    ports:
+      - "5433:5432"
+
+  redis:
+    ports:
+      - "6380:6379"
+
+  mailpit:
+    ports:
+      - "8025:8025"   # web UI — dev inbox
+      - "1025:1025"
+
+  nginx:
+    ports:
+      - "8080:80"

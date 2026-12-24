@@ -1,0 +1,19 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>{{ thread.title }}</h1>
+<table class="aether-table">
+  <tbody>
+  {% for m in thread.messages.all %}
+    <tr><th style="width:120px">{{ m.role }} · {{ m.created_at|date:"H:i:s" }}{% if m.tool_name %} ({{ m.tool_name }}){% endif %}</th>
+        <td><pre style="white-space:pre-wrap;margin:0">{{ m.content }}</pre></td></tr>
+  {% empty %}<tr><td colspan="2">No messages yet — say hello below.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post">
+  {% csrf_token %}
+  <textarea name="content" rows="3" style="width:100%" placeholder="Message the copilot…"></textarea>
+  <button class="button" type="submit">Send</button>
+  <a class="button" href="{% url 'admin:ops-ai' %}">Back to console</a>
+</form>
+{% endblock %}

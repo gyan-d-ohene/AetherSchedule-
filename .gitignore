@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+sdk/python/*.egg-info/
+.eggs/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+
+# Node
+node_modules/
+dist/
+frontend/dist/
+console/dist/
+*.tsbuildinfo
+.eslintcache
+playwright-report/
+test-results/
+
+# Environment
+.env
+.env.*
+# Bootstrap store: the only non-PostgreSQL configuration source at process start
+bootstrap.json
+/data/aether/
+*.mmdb
+
+# Data & secrets
+*.pem
+*.key
+*.crt
+data/
+var/
+backups/
+*.dump
+*.sqlite3
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# v3.0 bootstrap store (any location)
+**/bootstrap.json
+
+# Runtime data (v3.0)
+backend/var/
+*.log

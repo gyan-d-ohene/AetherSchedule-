@@ -1,0 +1,23 @@
+{
+  "name": "@aetherschedule/sdk",
+  "version": "4.0.0",
+  "description": "AetherSchedule Developer API SDK — bookings, availability, webhooks, MCP for TypeScript/JavaScript.",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.9.3"
+  }
+}

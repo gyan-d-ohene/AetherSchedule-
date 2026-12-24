@@ -1,0 +1,302 @@
+# AetherSchedule V4 Docker Compose deployment.
+# The stack loads bootstrap configuration from /data/aether/bootstrap.json; it
+# does not read a repository-level .env file. The bootstrap store is created by
+# scripts/bootstrap_setup.py. Compose requires POSTGRES_PASSWORD for initial
+# interpolation. To export the bootstrap values into the current shell:
+#   set -a; . <(python scripts/bootstrap_setup.py --export); set +a
+# Dev overrides live in docker-compose.override.yml (auto-loaded).
+name: aetherschedule
+
+x-backend-env: &backend-env
+  # Secrets resolve from the bootstrap store via the entrypoint when unset
+  # (bootstrap.json is mounted at /data/aether). Explicit env vars still win.
+  SECRET_KEY: ${SECRET_KEY:-}
+  JWT_SECRET: ${JWT_SECRET:-}
+  FERNET_KEY: ${FERNET_KEY:-}
+  FERNET_PREVIOUS_KEYS: ${FERNET_PREVIOUS_KEYS:-}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: aether
+  POSTGRES_USER: aether
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing — run scripts/bootstrap_setup.py first}
+  REDIS_URL: redis://redis:6379/0
+  SITE_URL: ${SITE_URL:-http://localhost:8080}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,nginx,django,fastapi}
+  ENGINE_URL: http://fastapi:8001
+  DJANGO_ADMIN_URL: ${DJANGO_ADMIN_URL:-django-admin}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-AetherSchedule <no-reply@aetherschedule.local>}
+  SEED_ON_BOOT: ${SEED_ON_BOOT:-1}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DEBUG: ${DEBUG:-0}
+  # --- platform administration (Django admin) + AI console ---
+  # Aether AI runs on the platform's OWN local open-weight model (Ollama
+  # service below). There is deliberately NO external AI provider credential.
+  AETHER_AI_BASE_URL: ${AETHER_AI_BASE_URL:-http://ollama:11434}
+  AETHER_AI_MODEL: ${AETHER_AI_MODEL:-qwen2.5:0.5b-instruct}
+  AETHER_AI_FALLBACK_MODELS: ${AETHER_AI_FALLBACK_MODELS:-llama3.2:1b}
+  AETHER_AI_EMBED_MODEL: ${AETHER_AI_EMBED_MODEL:-nomic-embed-text}
+  ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
+  # --- mobile app ---
+  MOBILE_APP_SCHEME: ${MOBILE_APP_SCHEME:-aether}
+  MOBILE_APP_STORE_URL: ${MOBILE_APP_STORE_URL:-}
+  MOBILE_DEEP_LINK_HOST: ${MOBILE_DEEP_LINK_HOST:-link.aetherschedule.com}
+  # --- 2.1 integrations: all of these are MANAGED IN THE .env DASHBOARD at runtime ---
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+  MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+  ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID:-}
+  ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET:-}
+  ZOOM_WEBHOOK_SECRET: ${ZOOM_WEBHOOK_SECRET:-}
+  HUBSPOT_CLIENT_ID: ${HUBSPOT_CLIENT_ID:-}
+  HUBSPOT_CLIENT_SECRET: ${HUBSPOT_CLIENT_SECRET:-}
+  SALESFORCE_CLIENT_ID: ${SALESFORCE_CLIENT_ID:-}
+  SALESFORCE_CLIENT_SECRET: ${SALESFORCE_CLIENT_SECRET:-}
+  SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
+  SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
+  SLACK_DEFAULT_CHANNEL: ${SLACK_DEFAULT_CHANNEL:-#bookings}
+  CALDAV_URL: ${CALDAV_URL:-}
+  CALDAV_USERNAME: ${CALDAV_USERNAME:-}
+  CALDAV_PASSWORD: ${CALDAV_PASSWORD:-}
+  NANGO_HOST: ${NANGO_HOST:-}
+  NANGO_SECRET_KEY: ${NANGO_SECRET_KEY:-}
+  NANGO_WEBHOOK_SECRET: ${NANGO_WEBHOOK_SECRET:-}
+  NOVU_API_KEY: ${NOVU_API_KEY:-}
+  NOVU_API_URL: ${NOVU_API_URL:-https://api.novu.co/v2}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+  SMS_PROVIDER: ${SMS_PROVIDER:-}
+  AFRICASTALKING_USERNAME: ${AFRICASTALKING_USERNAME:-}
+  AFRICASTALKING_API_KEY: ${AFRICASTALKING_API_KEY:-}
+  AFRICASTALKING_SENDER_ID: ${AFRICASTALKING_SENDER_ID:-}
+  TERMII_API_KEY: ${TERMII_API_KEY:-}
+  TERMII_SENDER_ID: ${TERMII_SENDER_ID:-}
+  GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+  GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+  MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
+  MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
+  GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+  GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+  APPLE_OAUTH_CLIENT_ID: ${APPLE_OAUTH_CLIENT_ID:-}
+  APPLE_OAUTH_CLIENT_SECRET: ${APPLE_OAUTH_CLIENT_SECRET:-}
+  APPLE_OAUTH_TEAM_ID: ${APPLE_OAUTH_TEAM_ID:-}
+  APPLE_OAUTH_KEY_ID: ${APPLE_OAUTH_KEY_ID:-}
+  FACEBOOK_OAUTH_CLIENT_ID: ${FACEBOOK_OAUTH_CLIENT_ID:-}
+  FACEBOOK_OAUTH_CLIENT_SECRET: ${FACEBOOK_OAUTH_CLIENT_SECRET:-}
+  FACEBOOK_OAUTH_APP_VERSION: ${FACEBOOK_OAUTH_APP_VERSION:-}
+  LINKEDIN_OAUTH_CLIENT_ID: ${LINKEDIN_OAUTH_CLIENT_ID:-}
+  LINKEDIN_OAUTH_CLIENT_SECRET: ${LINKEDIN_OAUTH_CLIENT_SECRET:-}
+  DISCORD_OAUTH_CLIENT_ID: ${DISCORD_OAUTH_CLIENT_ID:-}
+  DISCORD_OAUTH_CLIENT_SECRET: ${DISCORD_OAUTH_CLIENT_SECRET:-}
+  X_OAUTH_CLIENT_ID: ${X_OAUTH_CLIENT_ID:-}
+  X_OAUTH_CLIENT_SECRET: ${X_OAUTH_CLIENT_SECRET:-}
+  GITLAB_OAUTH_CLIENT_ID: ${GITLAB_OAUTH_CLIENT_ID:-}
+  GITLAB_OAUTH_CLIENT_SECRET: ${GITLAB_OAUTH_CLIENT_SECRET:-}
+  BITBUCKET_OAUTH_CLIENT_ID: ${BITBUCKET_OAUTH_CLIENT_ID:-}
+  BITBUCKET_OAUTH_CLIENT_SECRET: ${BITBUCKET_OAUTH_CLIENT_SECRET:-}
+  AMAZON_OAUTH_CLIENT_ID: ${AMAZON_OAUTH_CLIENT_ID:-}
+  AMAZON_OAUTH_CLIENT_SECRET: ${AMAZON_OAUTH_CLIENT_SECRET:-}
+  SPOTIFY_OAUTH_CLIENT_ID: ${SPOTIFY_OAUTH_CLIENT_ID:-}
+  SPOTIFY_OAUTH_CLIENT_SECRET: ${SPOTIFY_OAUTH_CLIENT_SECRET:-}
+  REDDIT_OAUTH_CLIENT_ID: ${REDDIT_OAUTH_CLIENT_ID:-}
+  REDDIT_OAUTH_CLIENT_SECRET: ${REDDIT_OAUTH_CLIENT_SECRET:-}
+  SLACK_OAUTH_CLIENT_ID: ${SLACK_OAUTH_CLIENT_ID:-}
+  SLACK_OAUTH_CLIENT_SECRET: ${SLACK_OAUTH_CLIENT_SECRET:-}
+  TWITCH_OAUTH_CLIENT_ID: ${TWITCH_OAUTH_CLIENT_ID:-}
+  TWITCH_OAUTH_CLIENT_SECRET: ${TWITCH_OAUTH_CLIENT_SECRET:-}
+  WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+  WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+  WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+  WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v20.0}
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+  SSO_REQUIRE_SIGNED_RESPONSES: ${SSO_REQUIRE_SIGNED_RESPONSES:-1}
+  # --- v3.2 developer platform ---
+  REPLICA_DSN: ${REPLICA_DSN:-}            # optional engine read replica
+
+x-django-build: &django-build
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+
+services:
+  # Aether AI — the platform's own local open-weight model server.
+  # Everything AI (user assistant, Aether X, operator copilot) talks to THIS
+  # container only; no external AI provider is ever contacted. Models are
+  # pulled once and cached in the named volume:
+  #   docker compose exec ollama ollama pull qwen2.5:0.5b-instruct
+  #   docker compose exec ollama ollama pull nomic-embed-text
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: aether
+      POSTGRES_USER: aether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing — run scripts/bootstrap_setup.py first}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aether -d aether"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    command: ["--smtp-auth-allow-insecure", "true"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8025/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  django:
+    <<: *django-build
+    environment:
+      <<: *backend-env
+    command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--timeout", "60", "--access-logfile", "-"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    volumes:
+      - /data/aether:/data/aether
+      - var-data:/app/var
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+    environment:
+      <<: *backend-env
+      REPLICA_DSN: ${REPLICA_DSN:-}        # optional engine read replica
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - /data/aether:/data/aether
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8001/api/v1/sched/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  celery-worker:
+    <<: *django-build
+    environment:
+      <<: *backend-env
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "4", "-n", "worker@%h"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - /data/aether:/data/aether
+      - var-data:/app/var
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d 'celery@$$HOSTNAME' --timeout 10 >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  celery-beat:
+    <<: *django-build
+    environment:
+      <<: *backend-env
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--pidfile", "/tmp/beat.pid"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - /data/aether:/data/aether
+      - var-data:/app/var
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'celery.*beat' >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: infra/nginx/Dockerfile
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      # - "443:443"            # enable after provisioning certs (TLS-ready)
+    depends_on:
+      django:
+        condition: service_healthy
+      fastapi:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  var-data:
+  ollama-models:

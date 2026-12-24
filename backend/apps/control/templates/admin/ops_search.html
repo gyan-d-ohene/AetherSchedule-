@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Global search</h1>
+<form method="get" style="display:flex;gap:8px">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search users, orgs, bookings, apps, keys (min 3 chars)" style="flex:1">
+  <button class="button" type="submit">Search</button>
+</form>
+
+{% if q %}
+<h2>Users</h2>
+<table class="aether-table">
+  <thead><tr><th>Email</th><th>Name</th><th>Status</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for u in users %}<tr><td><a href="{% url 'admin:accounts_user_change' u.id %}">{{ u.email }}</a></td>
+    <td>{{ u.full_name }}</td><td>{{ u.is_suspended|yesno:"suspended,active" }}</td><td>{{ u.created_at|date:"Y-m-d" }}</td></tr>
+  {% empty %}<tr><td colspan="4">No matches.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>Organizations</h2>
+<table class="aether-table">
+  <thead><tr><th>Name</th><th>Slug</th><th>Status</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for o in orgs %}<tr><td><a href="{% url 'admin:orgs_organization_change' o.id %}">{{ o.name }}</a></td>
+    <td><code>{{ o.slug }}</code></td><td>{{ o.status }}</td><td>{{ o.created_at|date:"Y-m-d" }}</td></tr>
+  {% empty %}<tr><td colspan="4">No matches.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>Bookings</h2>
+<table class="aether-table">
+  <thead><tr><th>Attendee</th><th>Start</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for b in bookings %}<tr><td>{{ b.attendee_name }} &lt;{{ b.attendee_email }}&gt;</td><td>{{ b.starts_at|date:"Y-m-d H:i" }}</td><td>{{ b.status }}</td></tr>
+  {% empty %}<tr><td colspan="3">No matches.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>Marketplace apps & API keys</h2>
+<table class="aether-table">
+  <tbody>
+  <tr><th>Apps</th><td>{% for a in apps %}{{ a.name }} ({{ a.status }}){% empty %}—{% endfor %}</td></tr>
+  <tr><th>Keys</th><td>{% for k in keys %}<code>{{ k.key_prefix }}</code> {{ k.name }}{% empty %}—{% endfor %}</td></tr>
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

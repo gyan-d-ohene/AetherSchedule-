@@ -1,0 +1,46 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>AI console</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+<div class="aether-note">Mode: <strong>{{ mode|default:"chat" }}</strong> · provider: <strong>aether-local (open weights, no external AI key)</strong> ·
+  model: {{ model|default:"—" }} · auto-approve risk &lt; {{ auto_approve_max_risk|default:1 }}. Actions with risk ≥ 2 always require an operator decision.</div>
+
+<h2>Proposed actions</h2>
+<table class="aether-table">
+  <thead><tr><th>Kind</th><th>Risk</th><th>Status</th><th>Summary</th><th>Proposed</th><th></th></tr></thead>
+  <tbody>
+  {% for a in actions %}
+    <tr>
+      <td>{{ a.kind }}</td><td>{{ a.risk }}</td><td>{{ a.status }}</td>
+      <td>{{ a.summary|default:a.kind }}</td>
+      <td>{{ a.created_at|date:"Y-m-d H:i" }}</td>
+      <td>
+        {% if a.status == "proposed" %}
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="action" value="approve"><input type="hidden" name="action_id" value="{{ a.id }}">
+          <button class="button" type="submit">Approve</button>
+        </form>
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="action" value="reject"><input type="hidden" name="action_id" value="{{ a.id }}">
+          <button class="button" type="submit">Reject</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="6">No proposed actions.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Threads</h2>
+<table class="aether-table">
+  <thead><tr><th>Title</th><th>Updated</th><th></th></tr></thead>
+  <tbody>
+  {% for t in threads %}
+    <tr><td>{{ t.title }}</td><td>{{ t.updated_at|date:"Y-m-d H:i" }}</td>
+        <td><a class="button" href="{% url 'admin:ops-ai-thread' t.id %}">Open</a></td></tr>
+  {% empty %}<tr><td colspan="3">No threads yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

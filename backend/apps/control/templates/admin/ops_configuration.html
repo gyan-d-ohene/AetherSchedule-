@@ -1,0 +1,46 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Runtime configuration (.env dashboard)</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+<div class="aether-note">Values marked as secrets are stored encrypted and displayed masked. Every change is written to the configuration audit log.</div>
+
+<h2>System state</h2>
+<table class="aether-table">
+  <tr><th>Master kill</th><th>Kill all</th><th>Setup mode</th><th>Config version</th></tr>
+  <tr><td>{{ state.master_kill }}</td><td>{{ state.kill_all }}</td><td>{{ state.setup_mode }}</td><td>{{ state.config_version }}</td></tr>
+</table>
+
+<h2>Configuration items</h2>
+<table class="aether-table">
+  <thead><tr><th>Key</th><th>Category</th><th>Secret</th><th>Value (masked)</th><th>Update</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <td><code>{{ item.key }}</code></td>
+      <td>{{ item.category }}</td>
+      <td>{{ item.is_secret|yesno:"secret,plain" }}</td>
+      <td><code>{{ item.value_masked }}</code></td>
+      <td>
+        <form method="post" style="display:flex;gap:6px">{% csrf_token %}
+          <input type="hidden" name="action" value="update_item">
+          <input type="hidden" name="key" value="{{ item.key }}">
+          <input type="text" name="value" value="{{ item.is_secret|yesno:',{item.value}' }}" placeholder="new value">
+          <button class="button" type="submit">Save</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Recent configuration audit</h2>
+<table class="aether-table">
+  <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Key</th></tr></thead>
+  <tbody>
+  {% for a in recent_audit %}
+    <tr><td>{{ a.timestamp|date:"Y-m-d H:i" }}</td><td>{{ a.actor }}</td><td>{{ a.action_type }}</td><td><code>{{ a.key }}</code></td></tr>
+  {% empty %}<tr><td colspan="4">No entries.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

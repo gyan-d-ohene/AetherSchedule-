@@ -1,0 +1,67 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Operators management</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+
+<h2>Create a platform staff account</h2>
+<form method="post" style="display:flex;gap:8px;flex-wrap:wrap">{% csrf_token %}
+  <input type="hidden" name="action" value="create">
+  <input type="email" name="email" placeholder="email" required>
+  <input type="text" name="full_name" placeholder="full name">
+  <select name="role">
+    {% for role, scope_list in roles.items %}<option value="{{ role }}">{{ role }}</option>{% endfor %}
+  </select>
+  <input type="password" name="password" placeholder="password (min 10 chars)" required>
+  <button class="button" type="submit">Create</button>
+</form>
+<div class="aether-note">Every new operator must enrol TOTP before first sign-in. Role changes revoke live sessions immediately.</div>
+
+<h2>Platform staff</h2>
+<table class="aether-table">
+  <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>2FA</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for op in operators %}
+    <tr>
+      <td>{{ op.email }}</td><td>{{ op.full_name }}</td>
+      <td>
+        <form method="post" style="display:flex;gap:6px">{% csrf_token %}
+          <input type="hidden" name="action" value="set_role">
+          <input type="hidden" name="user_id" value="{{ op.id }}">
+          <select name="role">
+            {% for role, scope_list in roles.items %}
+              <option value="{{ role }}" {% if op.operator_role == role %}selected{% endif %}>{{ role }}</option>
+            {% endfor %}
+          </select>
+          <button class="button" type="submit">Set</button>
+        </form>
+      </td>
+      <td>{{ op.is_2fa_enabled|yesno:"on,off" }}</td>
+      <td>{{ op.is_suspended|yesno:"suspended,active" }}</td>
+      <td>{{ op.last_login_at|date:"Y-m-d H:i"|default:"never" }}</td>
+      <td>
+        {% if op.id != user.id %}
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="action" value="toggle_active">
+          <input type="hidden" name="user_id" value="{{ op.id }}">
+          <button class="button" type="submit">{{ op.is_suspended|yesno:"Reinstate,Suspend" }}</button>
+        </form>
+        {% endif %}
+        {% if op.email != user.email %}
+        <a class="button" href="{% url 'admin:ops-impersonate' op.id %}">Impersonate</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Role scope map</h2>
+<table class="aether-table">
+  <thead><tr><th>Role</th><th>Scopes</th></tr></thead>
+  <tbody>
+  {% for role, scope_list in roles.items %}
+    <tr><td>{{ role }}</td><td>{{ scope_list|join:", " }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

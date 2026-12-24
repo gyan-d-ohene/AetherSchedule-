@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>System health</h1>
+<div class="{{ health_class }}">
+  Overall status <strong>{{ status_label }}</strong> (HTTP {{ http_status }}).
+</div>
+<table class="aether-table">
+  <thead><tr><th>Component</th><th>OK</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr><td>{{ row.name }}</td><td>{{ row.ok|yesno:"yes,NO" }}</td><td>{{ row.detail }}</td></tr>
+  {% endfor %}
+  <tr><td>scheduling engine</td><td>{{ engine_row.ok|yesno:"yes,NO" }}</td><td>{{ engine_row.detail }}</td></tr>
+  </tbody>
+</table>
+{% endblock %}

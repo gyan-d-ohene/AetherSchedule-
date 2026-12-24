@@ -1,0 +1,16 @@
+# AetherSchedule scheduling engine (FastAPI) — Python 3.12
+# Pinned production dependencies. Upper bounds guard against breaking major
+# releases; lower bounds are the versions the engine is tested against.
+
+fastapi>=0.115,<1.0
+uvicorn>=0.32,<1.0
+sqlalchemy>=2.0,<3.0
+psycopg[binary]>=3.2,<4.0
+pydantic>=2.9,<3.0
+pydantic-settings>=2.6,<3.0
+email-validator>=2.2,<3.0
+redis>=5.0,<7.0
+httpx>=0.28,<1.0
+PyJWT>=2.10,<3.0
+cryptography>=44.0,<47.0
+python-dateutil>=2.9,<3.0

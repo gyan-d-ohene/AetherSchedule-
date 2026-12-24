@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""aether — the AetherSchedule Developer Platform CLI.
+
+Usage examples:
+  export AETHER_KEY=sk_test_ab12cd34.deadbeef
+  aether me
+  aether meta --download-openapi
+  aether slots evt_123 --days 7
+  aether nl "next Tuesday afternoon" --event-type evt_123
+  aether book evt_123 2027-01-05T10:00:00+00:00 --email ada@example.com --name Ada
+  aether bookings --status confirmed
+  aether logs --follow --interval 2
+  aether usage
+  aether event-schemas
+  aether webhooks list | ping <webhook_id>
+  aether mcp tools | call <tool> '<json-args>'
+  aether altcha-solve            # solved payload for public booking flows
+
+Management (dashboard) operations need a user JWT instead of an API key:
+  export AETHER_TOKEN=<access token from the dashboard>
+  aether keys create --name "CI key" --scopes read:bookings read:availability
+  aether keys list | rotate <key_id> | revoke <key_id>
+"""
+from __future__ import annotations
+
+import argparse
+import json as _json
+import os
+import sys
+import time
+import uuid as _uuid
+
+BASE_URL = os.environ.get("AETHER_BASE_URL", "http://localhost:8000").rstrip("/")
+API_ROOT = f"{BASE_URL}/api/v1/dev"
+
+
+def _headers(args) -> dict:
+    key = getattr(args, "key", None) or os.environ.get("AETHER_KEY", "")
+    token = getattr(args, "token", None) or os.environ.get("AETHER_TOKEN", "")
+    if token:
+        return {"Authorization": f"Bearer {token}", "Aether-Version": "2026-12-01"}
+    if key:
+        return {"Authorization": f"Bearer {key}", "Aether-Version": "2026-12-01"}
+    return {"Aether-Version": "2026-12-01"}
+
+
+def _request(method: str, path: str, args, body: dict | None = None,
+             params: dict | None = None) -> tuple[int, dict]:
+    import httpx
+
+    url = f"{API_ROOT}{path}"
+    headers = _headers(args)
+    if body is not None:
+        headers["Idempotency-Key"] = f"cli_{_uuid.uuid4().hex}"
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.request(method, url, headers=headers, json=body, params=params)
+    try:
+        payload = resp.json()
+    except Exception:  # noqa: BLE001
+        payload = {"raw": resp.text}
+    return resp.status_code, payload
+
+
+def _out(payload, indent: int = 2) -> None:
+    print(_json.dumps(payload, indent=indent, default=str))
+
+
+def _require_auth(args) -> None:
+    if not (os.environ.get("AETHER_KEY") or getattr(args, "key", None)):
+        sys.exit("Set AETHER_KEY (sk_live_/sk_test_ key) or pass --key.")
+
+
+def _require_mgmt(args) -> tuple[str, str]:
+    """Management endpoints authenticate with a dashboard JWT + org slug."""
+    token = getattr(args, "token", None) or os.environ.get("AETHER_TOKEN", "")
+    if not token:
+        sys.exit("Management commands need AETHER_TOKEN (dashboard JWT).")
+    org = getattr(args, "org", None) or os.environ.get("AETHER_ORG", "")
+    if not org:
+        sys.exit("Pass --org <slug> (or AETHER_ORG).")
+    return token, org
+
+
+# ------------------------------------------------------------------ commands
+
+
+def cmd_me(args):
+    _require_auth(args)
+    status, payload = _request("GET", "/me", args)
+    _out(payload)
+
+
+def cmd_meta(args):
+    status, payload = _request("GET", "/meta", args)
+    if args.download_openapi:
+        _s, spec = _request("GET", "/openapi.json", args)
+        with open("aether-openapi.json", "w") as fh:
+            _json.dump(spec, fh, indent=2)
+        print("wrote aether-openapi.json")
+    _out(payload)
+
+
+def cmd_slots(args):
+    _require_auth(args)
+    params = {"event_type_id": args.event_type, "days": args.days}
+    if args.fr:
+        params["from"] = args.fr
+    if args.to:
+        params["to"] = args.to
+    status, payload = _request("GET", "/slots", args, params=params)
+    slots = payload.get("slots") if isinstance(payload, dict) else payload
+    if isinstance(slots, list):
+        for s in slots[: args.limit]:
+            print(s.get("start"), "→", s.get("end"), f"[{s.get('sandbox', '')}]".replace(" []", ""))
+        print(f"-- {len(slots)} slots")
+    else:
+        _out(payload)
+
+
+def cmd_nl(args):
+    _require_auth(args)
+    status, payload = _request("POST", "/nl-slots", args,
+                               body={"query": args.query, "event_type_id": args.event_type,
+                                     "timezone": args.timezone})
+    interp = payload.get("interpreted", {})
+    print(f"interpreted: start={interp.get('start')} end={interp.get('end')} "
+          f"part={interp.get('part_of_day')} confidence={interp.get('confidence')}")
+    for s in (payload.get("slots") or [])[: args.limit]:
+        print("  ", s.get("start"))
+
+
+def cmd_book(args):
+    _require_auth(args)
+    body = {"event_type_id": args.event_type, "start": args.start,
+            "attendee": {"email": args.email, "name": args.name or "",
+                         "timezone": args.timezone or ""}}
+    status, payload = _request("POST", "/bookings/create", args, body=body)
+    if status >= 400:
+        _out(payload)
+        sys.exit(1)
+    print("booked:", payload.get("id"), payload.get("starts_at"), "(sandbox)" if payload.get("sandbox") else "")
+    _out(payload)
+
+
+def cmd_bookings(args):
+    _require_auth(args)
+    params = {"page_size": args.limit}
+    if args.status:
+        params["status"] = args.status
+    status, payload = _request("GET", "/bookings", args, params=params)
+    for b in payload.get("items", []):
+        print(b.get("id"), b.get("status"), b.get("starts_at"), b.get("attendee", {}).get("email"))
+    print(f"-- {len(payload.get('items', []))} bookings")
+
+
+def cmd_cancel(args):
+    _require_auth(args)
+    status, payload = _request("POST", f"/bookings/{args.booking_id}/cancel", args,
+                               body={"reason": args.reason})
+    _out(payload)
+
+
+def cmd_usage(args):
+    _require_auth(args)
+    status, payload = _request("GET", "/usage", args)
+    quota = payload.get("quota", {})
+    print(f"period {payload.get('period', {}).get('label')}: "
+          f"{payload.get('totals', {}).get('calls')} calls, "
+          f"{quota.get('percent_used')}% of quota used ({quota.get('overage_mode')})")
+    for k in payload.get("per_key", []):
+        print("  key", k.get("key_prefix"), k.get("calls"))
+
+
+def cmd_logs(args):
+    """Request logs (management): one-shot listing, or --follow polling."""
+    org = _require_mgmt(args)[1]
+    if args.follow:
+        seen: set[str] = set()
+        print(f"following /management/request-logs (poll every {args.interval}s) — Ctrl-C to stop")
+        try:
+            while True:
+                status, payload = _request("GET", "/management/request-logs", args,
+                                           params={"org_slug": org, "page_size": 50})
+                if status >= 400:
+                    _out(payload)
+                    sys.exit(1)
+                for row in payload.get("items", []):
+                    if row.get("id") in seen:
+                        continue
+                    seen.add(row.get("id"))
+                    print(row.get("created_at"), row.get("method"), row.get("path"),
+                          row.get("status"), f"{row.get('duration_ms')}ms",
+                          row.get("error_code") or "")
+                if len(seen) > 5000:
+                    seen = set(list(seen)[-5000:])
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            print("\nstopped")
+        return
+    status, payload = _request("GET", "/management/request-logs", args,
+                               params={"org_slug": org, "page_size": 20})
+    if status >= 400:
+        _out(payload)
+        sys.exit(1)
+    for row in payload.get("items", []):
+        print(row.get("created_at"), row.get("method"), row.get("path"),
+              row.get("status"), f"{row.get('duration_ms')}ms", row.get("error_code") or "")
+    print(f"-- page {payload.get('page')}/{payload.get('pages')} of {payload.get('total')} request logs")
+
+
+def cmd_keys(args):
+    """Management: requires AETHER_TOKEN (dashboard JWT) + org slug."""
+    org = _require_mgmt(args)[1]
+    if args.keys_cmd == "list":
+        status, payload = _request("GET", f"/management/keys?org_slug={org}", args)
+        for k in payload.get("items", []):
+            print(k.get("prefix"), k.get("kind"), k.get("mode"), k.get("name"),
+                  "REVOKED" if k.get("revoked_at") else "active")
+    elif args.keys_cmd == "create":
+        body = {"name": args.name, "scopes": (args.scopes or "").split(),
+                "mode": args.mode, "kind": args.kind, "trial": args.trial}
+        status, payload = _request("POST", f"/management/keys?org_slug={org}", args, body=body)
+        if status < 300:
+            key = payload.get("key", {})
+            print(f"created {key.get('prefix')} ({key.get('kind')}/{key.get('mode')})")
+            print("SECRET (shown once):", payload.get("key", {}).get("secret"))
+        else:
+            _out(payload)
+    elif args.keys_cmd == "rotate":
+        status, payload = _request("POST", f"/management/keys/{args.key_id}/rotate?org_slug={org}", args, body={})
+        if status < 300:
+            print("new secret (shown once):", payload.get("key", {}).get("secret"))
+        else:
+            _out(payload)
+    elif args.keys_cmd == "revoke":
+        status, payload = _request("DELETE", f"/management/keys/{args.key_id}?org_slug={org}", args, body={})
+        print("revoked" if status < 300 else payload)
+
+
+def cmd_event_schemas(args):
+    _require_auth(args)
+    status, payload = _request("GET", "/event-schemas", args)
+    for e in payload.get("items", []):
+        print(e.get("event"), f"v{e.get('version')}", "core" if e.get("core") else "extended")
+    print(f"-- {len(payload.get('items', []))} event schemas")
+
+
+def cmd_webhooks(args):
+    """Management: requires AETHER_TOKEN (dashboard JWT) + org slug."""
+    org = _require_mgmt(args)[1]
+    if args.webhooks_cmd == "list":
+        status, payload = _request("GET", "/management/webhooks", args,
+                                   params={"org_slug": org})
+        if status >= 400:
+            _out(payload)
+            sys.exit(1)
+        for w in payload.get("items", []):
+            print(w.get("id"), w.get("url"), "active" if w.get("is_active") else "inactive",
+                  ",".join(w.get("events") or []))
+        print(f"-- {len(payload.get('items', []))} webhook endpoints")
+    elif args.webhooks_cmd == "ping":
+        status, payload = _request("POST", f"/management/webhooks/{args.webhook_id}/ping", args,
+                                   params={"org_slug": org}, body={})
+        _out(payload if status >= 400 else {"ok": True, "delivery": payload})
+
+
+def cmd_mcp(args):
+    _require_auth(args)
+    if args.mcp_cmd == "tools":
+        status, payload = _request("POST", "/mcp", args,
+                                   body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        for t in payload.get("result", {}).get("tools", []):
+            print(t.get("name"), "—", (t.get("description") or "")[:80])
+    elif args.mcp_cmd == "call":
+        args_json = _json.loads(args.args) if args.args else {}
+        status, payload = _request("POST", "/mcp", args,
+                                   body={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                         "params": {"name": args.tool, "arguments": args_json}})
+        _out(payload.get("result", payload))
+
+
+def cmd_status(args):
+    status, payload = _request("GET", "/status", args)
+    print("platform:", payload.get("status"))
+    for inc in payload.get("active_incidents", []):
+        print("incident:", inc.get("severity"), inc.get("title"))
+
+
+def cmd_altcha_solve(args):
+    """Solve one ALTCHA challenge (public booking flows / SDK parity)."""
+    import base64 as _b64
+    import hashlib as _hashlib
+
+    import httpx
+
+    resp = httpx.get(f"{BASE_URL}/api/v1/captcha/challenge", timeout=10.0)
+    challenge = resp.json()
+    salt, target, maxnumber = challenge["salt"], challenge["challenge"], int(challenge.get("maxnumber", 250000))
+    number = next(n for n in range(maxnumber + 1)
+                  if _hashlib.sha256(f"{salt}{n}".encode()).hexdigest() == target)
+    payload = {"algorithm": challenge.get("algorithm", "SHA-256"), "challenge": target,
+               "number": number, "salt": salt, "signature": challenge["signature"],
+               "maxnumber": maxnumber}
+    solved = _b64.b64encode(_json.dumps(payload).encode()).decode()
+    print(solved)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="aether", description="AetherSchedule Developer Platform CLI")
+    p.add_argument("--key", help="API key (default $AETHER_KEY)")
+    p.add_argument("--token", help="Dashboard JWT for management commands")
+    p.add_argument("--org", help="Org slug for management commands")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("me"); sp.set_defaults(fn=cmd_me)
+    sp = sub.add_parser("meta"); sp.add_argument("--download-openapi", action="store_true"); sp.set_defaults(fn=cmd_meta)
+
+    sp = sub.add_parser("slots"); sp.add_argument("event_type"); sp.add_argument("--days", type=int, default=7)
+    sp.add_argument("--from", dest="fr"); sp.add_argument("--to"); sp.add_argument("--limit", type=int, default=10)
+    sp.set_defaults(fn=cmd_slots)
+
+    sp = sub.add_parser("nl"); sp.add_argument("query"); sp.add_argument("--event-type", required=True)
+    sp.add_argument("--timezone"); sp.add_argument("--limit", type=int, default=5); sp.set_defaults(fn=cmd_nl)
+
+    sp = sub.add_parser("book"); sp.add_argument("event_type"); sp.add_argument("start")
+    sp.add_argument("--email", required=True); sp.add_argument("--name")
+    sp.add_argument("--timezone"); sp.set_defaults(fn=cmd_book)
+
+    sp = sub.add_parser("bookings"); sp.add_argument("--status"); sp.add_argument("--limit", type=int, default=20)
+    sp.set_defaults(fn=cmd_bookings)
+
+    sp = sub.add_parser("cancel"); sp.add_argument("booking_id"); sp.add_argument("--reason"); sp.set_defaults(fn=cmd_cancel)
+    sp = sub.add_parser("usage"); sp.set_defaults(fn=cmd_usage)
+
+    sp = sub.add_parser("logs"); sp.add_argument("--follow", action="store_true"); sp.add_argument("--interval", type=float, default=2.0)
+    sp.set_defaults(fn=cmd_logs)
+
+    sp = sub.add_parser("keys"); sp.add_argument("keys_cmd", choices=["list", "create", "rotate", "revoke"])
+    sp.add_argument("--name"); sp.add_argument("--scopes"); sp.add_argument("--mode", default="live")
+    sp.add_argument("--kind", default="secret"); sp.add_argument("--trial", action="store_true")
+    sp.add_argument("key_id", nargs="?"); sp.set_defaults(fn=cmd_keys)
+
+    sp = sub.add_parser("event-schemas"); sp.set_defaults(fn=cmd_event_schemas)
+    sp = sub.add_parser("webhooks"); sp.add_argument("webhooks_cmd", choices=["list", "ping"])
+    sp.add_argument("webhook_id", nargs="?"); sp.set_defaults(fn=cmd_webhooks)
+
+    sp = sub.add_parser("mcp"); sp.add_argument("mcp_cmd", choices=["tools", "call"])
+    sp.add_argument("tool", nargs="?"); sp.add_argument("args", nargs="?"); sp.set_defaults(fn=cmd_mcp)
+    sp = sub.add_parser("status"); sp.set_defaults(fn=cmd_status)
+    sp = sub.add_parser("altcha-solve"); sp.set_defaults(fn=cmd_altcha_solve)
+    return p
+
+
+def main(argv=None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

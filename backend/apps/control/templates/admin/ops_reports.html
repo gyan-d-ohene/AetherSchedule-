@@ -1,0 +1,62 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>BI reports</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+
+<h2>Run a report</h2>
+<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  {% csrf_token %}
+  <select name="report_type">
+    {% for t in types %}<option value="{{ t.key }}">{{ t.label }}</option>{% endfor %}
+  </select>
+  <input type="number" name="range_days" value="30" min="1" max="365" style="width:80px">
+  <button class="button" name="action" value="run" type="submit">Run</button>
+  <button class="button" name="action" value="csv" type="submit">Download CSV</button>
+</form>
+
+{% if report_type %}
+<h3>{{ report_type }} — last {{ range_days }} days ({{ count }} rows)</h3>
+<table class="aether-table">
+  <thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    {% for row in rows %}<tr>{% for c in columns %}<td>{{ row|dictsort:c|join:""|default:"" }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Save current selection</h2>
+<form method="post" style="display:flex;gap:8px;flex-wrap:wrap">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="save">
+  <input type="text" name="name" placeholder="Report name" required>
+  <select name="report_type" aria-label="report type">
+    {% for t in types %}<option value="{{ t.key }}">{{ t.label }}</option>{% endfor %}
+  </select>
+  <input type="number" name="range_days" value="30" min="1" max="365" style="width:80px">
+  <button class="button" type="submit">Save</button>
+</form>
+
+<h2>Saved reports</h2>
+<table class="aether-table">
+  <thead><tr><th>Name</th><th>Type</th><th>Range</th><th>Last run</th><th>Rows</th><th></th></tr></thead>
+  <tbody>
+  {% for r in saved_reports %}
+    <tr>
+      <td>{{ r.name }}</td><td>{{ r.report_type }}</td><td>{{ r.range_days }}d</td>
+      <td>{{ r.last_run_at|date:"Y-m-d H:i"|default:"never" }}</td><td>{{ r.last_row_count }}</td>
+      <td>
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="action" value="run_saved"><input type="hidden" name="report_id" value="{{ r.id }}">
+          <button class="button" type="submit">Run</button>
+        </form>
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="action" value="delete_saved"><input type="hidden" name="report_id" value="{{ r.id }}">
+          <button class="button" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="6">No saved reports.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

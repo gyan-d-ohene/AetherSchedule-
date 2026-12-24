@@ -1,0 +1,19 @@
+# AetherSchedule backend (Django) — Python 3.12
+# Pinned production dependencies.
+
+Django>=5.2,<6.0
+gunicorn>=23.0
+celery[redis]>=5.4
+redis>=5.0
+psycopg[binary]>=3.2
+cryptography>=44.0
+httpx>=0.28
+PyJWT>=2.10
+pyotp>=2.9
+qrcode>=8.2
+argon2-cffi>=25.1
+python-dateutil>=2.9
+django-cors-headers>=4.4
+whitenoise>=6.8            # static file serving (admin CSS) behind gunicorn
+django-allauth>=65.4        # social authentication (providers enabled via env credentials)
+croniter>=3.0,<7.0           # schedule parsing for scheduled reports (mature cron library)

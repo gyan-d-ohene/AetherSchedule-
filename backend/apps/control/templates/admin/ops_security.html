@@ -1,0 +1,55 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Security operations</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+
+<div class="aether-danger">
+  <strong>Danger zone.</strong> Kill switches stop all traffic (or all surfaces) until released.
+  Each action requires typing the action name to confirm and is written to the audit log.
+</div>
+
+<div style="display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+  <form method="post" class="aether-danger">{% csrf_token %}
+    <input type="hidden" name="action" value="kill_master">
+    <h3>Engage master kill</h3><p>Refuse every request except /healthz and the admin panel.</p>
+    <input type="text" name="confirm" placeholder="type kill_master">
+    <button class="button" type="submit">Engage</button>
+  </form>
+  <form method="post" class="aether-danger">{% csrf_token %}
+    <input type="hidden" name="action" value="kill_all">
+    <h3>Engage kill-all</h3><p>Master kill + worker/surface shutdown.</p>
+    <input type="text" name="confirm" placeholder="type kill_all">
+    <button class="button" type="submit">Engage</button>
+  </form>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="emergency_unlock">
+    <h3>Emergency unlock</h3><p>Release both switches and restore traffic.</p>
+    <input type="text" name="confirm" placeholder="type emergency_unlock">
+    <button class="button" type="submit">Release</button>
+  </form>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="rotate_secrets">
+    <h3>Run rotation sweep</h3><p>Midnight rotation sweep (user keys + grace expiry) on demand.</p>
+    <input type="text" name="confirm" placeholder="type rotate_secrets">
+    <button class="button" type="submit">Run</button>
+  </form>
+</div>
+
+<h2>Current state</h2>
+<table class="aether-table">
+  <tr><th>Master kill</th><th>Kill all</th><th>Updated</th></tr>
+  <tr><td>{{ state.master_kill }}</td><td>{{ state.kill_all }}</td><td>{{ state.updated_at|date:"Y-m-d H:i" }}</td></tr>
+</table>
+
+<h2>Configuration / security audit</h2>
+<table class="aether-table">
+  <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Key</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for a in recent_audit %}
+    <tr><td>{{ a.timestamp|date:"Y-m-d H:i" }}</td><td>{{ a.actor }}</td><td>{{ a.action_type }}</td>
+        <td><code>{{ a.key }}</code></td><td>{{ a.ip }}</td></tr>
+  {% empty %}<tr><td colspan="5">No entries.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

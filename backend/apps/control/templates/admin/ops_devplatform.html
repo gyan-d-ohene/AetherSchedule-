@@ -1,0 +1,89 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Developer-platform moderation</h1>
+{% if messages %}{% for m in messages %}<div class="{{ m.tags|yesno:'aether-ok,aether-note' }}">{{ m }}</div>{% endfor %}{% endif %}
+
+<h2>Marketplace review queue</h2>
+<table class="aether-table">
+  <thead><tr><th>App</th><th>Org</th><th>Status</th><th>Scopes</th><th>Installs</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for a in pending_apps %}
+    <tr>
+      <td>{{ a.name }} <code>{{ a.slug }}</code>{% if a.is_verified %} ✔{% endif %}</td>
+      <td>{{ a.org.name }}</td><td>{{ a.status }}</td>
+      <td>{{ a.scopes|join:", " }}</td><td>{{ a.install_count }}</td>
+      <td>
+        {% if a.status == "pending" %}
+        <form method="post" style="display:flex;gap:6px">{% csrf_token %}
+          <input type="hidden" name="app_id" value="{{ a.id }}">
+          <button class="button" name="action" value="approve">Approve</button>
+          <button class="button" name="action" value="reject">Reject</button>
+        </form>
+        {% else %}
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="app_id" value="{{ a.id }}">
+          <button class="button" name="action" value="verify">{% if a.is_verified %}Un-verify{% else %}Verify{% endif %}</button>
+        </form>
+        <form method="post" style="display:inline">{% csrf_token %}
+          <input type="hidden" name="app_id" value="{{ a.id }}">
+          <button class="button" name="action" value="suspend">Suspend</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="6">Queue is clear.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Recent decisions</h2>
+<table class="aether-table">
+  <thead><tr><th>App</th><th>Org</th><th>Status</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for a in recent_apps %}<tr><td>{{ a.name }}</td><td>{{ a.org.name }}</td><td>{{ a.status }}</td><td>{{ a.updated_at|date:"Y-m-d H:i" }}</td></tr>
+  {% empty %}<tr><td colspan="4">—</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>Open key anomalies</h2>
+<table class="aether-table">
+  <thead><tr><th>Kind</th><th>Detail</th><th>Detected</th><th></th></tr></thead>
+  <tbody>
+  {% for an in anomalies %}
+    <tr><td>{{ an.kind }}</td><td>{{ an.detail|default:"" }}</td><td>{{ an.created_at|date:"Y-m-d H:i" }}</td>
+      <td><form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="ack_anomaly"><input type="hidden" name="anomaly_id" value="{{ an.id }}">
+        <button class="button">Acknowledge</button></form></td></tr>
+  {% empty %}<tr><td colspan="4">No anomalies.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Status incidents</h2>
+<table class="aether-table">
+  <thead><tr><th>Title</th><th>Status</th><th>Created</th><th>Update</th></tr></thead>
+  <tbody>
+  {% for i in incidents %}
+    <tr><td>{{ i.title }}</td><td>{{ i.status }}</td><td>{{ i.created_at|date:"Y-m-d H:i" }}</td>
+      <td><form method="post" style="display:flex;gap:6px">{% csrf_token %}
+        <input type="hidden" name="action" value="incident"><input type="hidden" name="incident_id" value="{{ i.id }}">
+        <select name="status"><option>investigating</option><option>identified</option><option>resolved</option><option>monitoring</option></select>
+        <button class="button">Save</button></form></td></tr>
+  {% empty %}<tr><td colspan="4">No incidents.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Payouts pending</h2>
+<div class="aether-note">{{ payouts_pending }} pending payout entries. Payout runs execute from the finance console (superadmin).</div>
+
+<h2>Connector monitoring</h2>
+<table class="aether-table">
+  <thead><tr><th>Connector</th><th>Org</th><th>Status</th><th>Bookings created</th><th>Last used</th></tr></thead>
+  <tbody>
+  {% for c in connectors %}<tr><td>{{ c.name }}</td><td>{{ c.org.name }}</td><td>{{ c.status }}</td>
+    <td>{{ c.bookings_created }}</td><td>{{ c.last_used_at|date:"Y-m-d H:i"|default:"never" }}</td></tr>
+  {% empty %}<tr><td colspan="5">No connectors.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

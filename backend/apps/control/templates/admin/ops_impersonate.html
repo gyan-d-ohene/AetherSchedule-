@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Impersonate {{ target.email }}</h1>
+{% if token %}
+<div class="aether-ok">
+  Impersonation token issued (30 minutes, bound to this admin session). Paste it into the
+  SPA/app as a Bearer token, or use the deep link below.
+  <pre style="white-space:pre-wrap;word-break:break-all">{{ token }}</pre>
+</div>
+<p><a class="button" href="{% url 'admin:accounts_user_changelist' %}">Back to users</a></p>
+{% else %}
+<form method="post" class="aether-note">
+  {% csrf_token %}
+  <p>Password re-authentication is required — impersonation is never one-click. The session
+     is audited and ends when your admin session ends.</p>
+  <input type="password" name="password" placeholder="your admin password" required>
+  <button class="button" type="submit">Issue impersonation token</button>
+</form>
+{% endif %}
+{% endblock %}

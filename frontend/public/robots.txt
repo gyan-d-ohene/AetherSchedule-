@@ -1,0 +1,24 @@
+# AetherSchedule public site — only the marketing pages and public booking
+# pages are indexable. Every authenticated or staff surface is off limits and
+# additionally sends X-Robots-Tag: noindex at runtime.
+User-agent: *
+Allow: /
+Allow: /features
+Allow: /legal/
+Disallow: /dashboard
+Disallow: /org/
+Disallow: /book/
+Disallow: /booking/
+Disallow: /accounts/
+Disallow: /login
+Disallow: /register
+Disallow: /forgot
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /2fa
+Disallow: /invite/
+Disallow: /poll/
+Disallow: /api/
+Disallow: /django-admin/
+Disallow: /ctl/
+Disallow: /healthz

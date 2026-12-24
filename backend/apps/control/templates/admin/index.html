@@ -1,0 +1,74 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+Platform operations index: KPI tiles, operator quick links, then the standard
+application/model listing (app_list comes from the AdminSite.index context).
+{% endcomment %}
+{% load i18n static %}
+
+{% block content %}
+<div class="aether-kpis">
+  {% for label, value in ops_kpis %}
+  <div class="aether-kpi">
+    <div class="kpi-value">{{ value }}</div>
+    <div class="kpi-label">{{ label }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Platform operations</h2>
+<div class="aether-ops-cards">
+  {% for p in ops_pages %}
+  <a class="aether-ops-card" href="{{ p.url }}">
+    <div class="card-title">{{ p.label }}</div>
+    <div class="card-desc">{{ p.description }}</div>
+  </a>
+  {% empty %}
+  <div class="aether-note">Your role grants no operator pages beyond the model browser.</div>
+  {% endfor %}
+</div>
+
+<div class="module" id="recent-activity">
+  <h2>Recent activity</h2>
+  <table class="aether-table">
+    <tr><th>New signups</th><th>Latest bookings</th><th>Audit trail</th></tr>
+    <tr>
+      <td>
+        {% for s in recent_signups %}
+          <div>{{ s.email }} — {{ s.created_at|date:"Y-m-d H:i" }}</div>
+        {% empty %}<div>—</div>{% endfor %}
+      </td>
+      <td>
+        {% for b in recent_bookings %}
+          <div>{{ b.attendee }} — {{ b.org }} — {{ b.status }} ({{ b.starts_at|date:"Y-m-d H:i" }})</div>
+        {% empty %}<div>—</div>{% endfor %}
+      </td>
+      <td>
+        {% for a in recent_audit %}
+          <div>{{ a.action }} — {{ a.actor }} — {{ a.created_at|date:"Y-m-d H:i" }}</div>
+        {% empty %}<div>—</div>{% endfor %}
+      </td>
+    </tr>
+  </table>
+</div>
+
+<div class="module">
+  <h2>Applications</h2>
+  <table class="aether-table">
+    <thead><tr><th>Model</th><th>Objects</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for app in app_list %}
+      {% for model in app.models %}
+      <tr>
+        <td><a href="{{ model.admin_url }}">{{ model.name }}</a></td>
+        <td>{{ model.object_count }}</td>
+        <td>
+          {% if model.add_url %}<a href="{{ model.add_url }}">Add</a>{% endif %}
+          {% if model.admin_url %} · <a href="{{ model.admin_url }}">Browse</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

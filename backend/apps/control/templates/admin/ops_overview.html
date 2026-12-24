@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Platform overview</h1>
+<div class="aether-kpis">
+  {% for label, value in kpis.items %}
+  <div class="aether-kpi"><div class="kpi-value">{{ value }}</div><div class="kpi-label">{{ label }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="aether-ok">
+  System health: <strong>{{ health.status }}</strong> — Celery queue depth: {{ celery_queue_depth|default:"n/a" }} ·
+  Outbox pending: {{ outbox_pending }} · AI actions pending: {{ ai_pending }}
+</div>
+
+<h2>Latest activity</h2>
+<table class="aether-table">
+  <tr><th>New signups</th><th>Latest bookings</th><th>Audit trail</th></tr>
+  <tr>
+    <td>{% for s in recent_signups %}<div>{{ s.email }} — {{ s.created_at|date:"Y-m-d H:i" }}</div>{% empty %}<div>—</div>{% endfor %}</td>
+    <td>{% for b in recent_bookings %}<div>{{ b.attendee }} — {{ b.org }} — {{ b.status }}</div>{% empty %}<div>—</div>{% endfor %}</td>
+    <td>{% for a in recent_audit %}<div>{{ a.action }} — {{ a.actor }}</div>{% empty %}<div>—</div>{% endfor %}</td>
+  </tr>
+</table>
+
+<p><a class="button" href="{% url 'admin:ops-reports' %}">Open BI reports</a>
+   <a class="button" href="{% url 'admin:ops-health' %}">System health</a></p>
+{% endblock %}
