@@ -15,6 +15,8 @@ import { OrgLayoutRoute, OrgOverview, OrgMembers, OrgInvitations, OrgTeams, OrgC
 /* The operator console is a SEPARATE application (../console) served on
    admin.aetherschedule.com — it must never be bundled or linked here. */
 import { NotFound } from "@/features/public/NotFound";
+import { BillingCallback, Pricing } from "@/features/public/Pricing";
+import { AiUsagePage } from "@/features/dashboard/AiUsage";
 
 /* Route prefixes that must never be indexed: SPA auth, booking and every
    authenticated surface. The effect keeps the <meta name="robots"> tag in
@@ -49,8 +51,9 @@ export default function App() {
       {/* public site */}
       <Route path="/" element={<Home />} />
       <Route path="/features" element={<Features />} />
-      {/* Pricing routes are not exposed by this application. */}
-      <Route path="/pricing" element={<Navigate to="/" replace />} />
+      <Route path="/pricing" element={<Pricing />} />
+      <Route path="/billing/callback" element={<BillingCallback />} />
+      <Route path="/marketplace/callback" element={<BillingCallback />} />
       <Route path="/legal/:slug" element={<Legal />} />
 
       {/* auth */}
@@ -79,6 +82,7 @@ export default function App() {
       {/* user dashboard */}
       <Route element={<DashboardLayoutRoute />}>
         <Route path="/dashboard" element={<Overview />} />
+        <Route path="/dashboard/ai-usage" element={<AiUsagePage />} />
         {/* Business workspace onboarding. */}
         <Route path="/dashboard/business/new" element={<BusinessNew />} />
         <Route path="/dashboard/calendar" element={<CalendarPage />} />

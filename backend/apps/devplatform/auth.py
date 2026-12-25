@@ -143,36 +143,6 @@ def _touch_last_used(row) -> None:
         type(row).objects.filter(id=row.id).update(last_used_at=utcnow())
 
 
-def _load_connector(raw: str):
-    from apps.devplatform.models import McpConnector
-
-    if "." not in raw:
-        return None, None
-    prefix, secret = raw.split(".", 1)
-    row = McpConnector.objects.select_related("org").filter(token_prefix=prefix, status="active").first()
-    if not row or not constant_time_eq(row.token_hash, hash_token(raw)):
-        return None, None
-    _touch_last_used(row)
-    return row, row.org
-
-
-def _load_oauth_token(raw: str):
-    from apps.devplatform.models import OAuthAccessToken
-
-    if "." not in raw:
-        return None, None
-    prefix, secret = raw.split(".", 1)
-    row = OAuthAccessToken.objects.select_related("org", "application").filter(token_prefix=prefix).first()
-    if not row or not constant_time_eq(row.token_hash, hash_token(raw)):
-        return None, None
-    if row.expires_at and row.expires_at.timestamp() < utcnow().timestamp():
-        raise DevAuthError("unauthorized", "OAuth access token expired.")
-    if row.revoked_at:
-        raise DevAuthError("unauthorized", "OAuth access token revoked.")
-    _touch_last_used(row)
-    return row, row.org
-
-
 def resolve_dev_context(request: HttpRequest) -> DevContext:
     """Resolve any supported developer credential into a DevContext.
     Raises DevAuthError on failure; returns None never."""
@@ -201,31 +171,6 @@ def resolve_dev_context(request: HttpRequest) -> DevContext:
             org=org, mode=mode, plan_slug=plan_slug, plan=get_plan(plan_slug),
             scopes=list(key_row.scopes or []), actor="api_key",
             key_id=str(key_row.id), key_row=key_row,
-        )
-        return ctx
-
-    if raw.startswith(CONNECTOR_PREFIX):
-        conn_row, org = _load_connector(raw)
-        if conn_row is None:
-            raise DevAuthError("invalid_api_key", "Unknown or revoked connector token.")
-        plan_slug = resolve_dev_plan_slug(org)
-        ctx = DevContext(
-            org=org, mode=conn_row.mode, plan_slug=plan_slug, plan=get_plan(plan_slug),
-            scopes=list(conn_row.scopes or []), actor="connector",
-            connector_id=str(conn_row.id), connector_row=conn_row,
-        )
-        return ctx
-
-    if raw.startswith(OAUTH_PREFIX):
-        tok_row, org = _load_oauth_token(raw)
-        if tok_row is None:
-            raise DevAuthError("unauthorized", "Invalid OAuth access token.")
-        plan_slug = resolve_dev_plan_slug(org)
-        ctx = DevContext(
-            org=org, mode=tok_row.mode, plan_slug=plan_slug, plan=get_plan(plan_slug),
-            scopes=list(tok_row.scopes or []), actor="oauth",
-            token_id=str(tok_row.id), oauth_app_id=str(tok_row.application_id) if tok_row.application_id else None,
-            oauth_row=tok_row,
         )
         return ctx
 

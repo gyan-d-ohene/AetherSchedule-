@@ -1,0 +1,7 @@
+# AetherSchedule support-worker voice extras (OPTIONAL — installed only in
+# the support-worker image). OpenAI-whisper (STT) + Coqui TTS for the voice
+# call bot. The core platform never requires these; every voice feature
+# degrades gracefully when they are absent.
+openai-whisper>=20231117
+TTS>=0.22            # Coqui TTS
+torch>=2.2

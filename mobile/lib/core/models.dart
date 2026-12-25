@@ -397,6 +397,10 @@ class AppUser {
   final String timezone;
   final String avatarUrl;
   final bool emailVerified;
+  /// Two-sided identity (Directive 4): consumer | business. Business unlocks
+  /// the Business tab, AI assistant, ad posts and external profile links.
+  final String accountType;
+  final bool businessVerified;
 
   const AppUser({
     required this.id,
@@ -406,7 +410,11 @@ class AppUser {
     this.timezone = 'UTC',
     this.avatarUrl = '',
     this.emailVerified = false,
+    this.accountType = 'consumer',
+    this.businessVerified = false,
   });
+
+  bool get isBusinessAccount => accountType == 'business';
 
   String get bestName => displayName.isNotEmpty
       ? displayName
@@ -420,6 +428,8 @@ class AppUser {
         timezone: json['timezone'] ?? 'UTC',
         avatarUrl: json['avatar_url'] ?? '',
         emailVerified: json['email_verified'] == true,
+        accountType: (json['account_type'] ?? 'consumer') as String,
+        businessVerified: json['business_verified'] == true,
       );
 }
 

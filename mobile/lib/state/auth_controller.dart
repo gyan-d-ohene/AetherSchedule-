@@ -20,7 +20,9 @@ class AuthState {
     this.orgs = const [],
   });
 
-  bool get isBusiness => orgs.isNotEmpty;
+  /// Verified business account (Directive 4) — org membership alone is not
+  /// enough; the account must have completed web-based verification.
+  bool get isBusiness => (user?.isBusinessAccount ?? false) && orgs.isNotEmpty;
 
   const AuthState.anonymous() : this(status: AuthStatus.anonymous);
 }

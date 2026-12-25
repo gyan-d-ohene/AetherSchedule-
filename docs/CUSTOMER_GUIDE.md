@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This guide describes the customer-facing booking and account workflows available in an AetherSchedule V4 deployment. The business operating the booking page controls the service configuration, booking policy, and enabled communication channels.
+This guide describes the customer-facing booking and account workflows available in an AetherSchedule V1 deployment. The business operating the booking page controls the service configuration, booking policy, and enabled communication channels.
 
 ## 1. Creating a booking
 

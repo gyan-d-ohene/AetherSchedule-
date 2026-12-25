@@ -43,7 +43,7 @@ from apps.devplatform.v1 import (
     dev_route,
     wants_expand,
 )
-from apps.devplatform.webhooks_v2 import emit_event
+from apps.devplatform.eventbus import emit_event
 
 ENGINE_GROUP = "scheduling"
 
@@ -702,23 +702,6 @@ def _quiet_hours_check(ctx, start_dt) -> None:
                 raise DevApiError(422, "quiet_hours", details={"window": {"start": str(s), "end": str(e), "tz": tz_name}})
 
 
-def _agent_daily_cap_check(ctx) -> None:
-    conn = ctx.connector_row
-    if conn is None or not conn.max_bookings_per_day:
-        return
-    from apps.scheduling.models import Booking
-
-    from apps.devplatform.models import McpActionLog
-
-    today = utcnow().date()
-    existing = Booking.objects.filter(org=ctx.org, created_at__date=today,
-                                      id__in=McpActionLog.objects.filter(connector=conn, action="create_booking")
-                                      .values_list("booking_id", flat=True)).count()
-    if existing >= conn.max_bookings_per_day:
-        raise DevApiError(429, "rate_limited", "Connector daily booking cap reached.",
-                          details={"max_bookings_per_day": conn.max_bookings_per_day})
-
-
 def _a2050_guard(request, et, start, attendee) -> None:
     """v3.3 hook: run the aether2050 guard pipeline on every booking path.
     Converts GuardBlock decisions into the documented error envelope. The
@@ -796,13 +779,6 @@ def booking_create(request):
     isolated sandbox bookings."""
     from apps.devplatform.altcha_solver import altcha_payload_for_engine
 
-    from apps.devplatform.mcp_flow import (
-        connector_confirmation_required,
-        consume_confirmation_token,
-        issue_confirmation_token,
-        record_mcp_action,
-    )
-
     ctx = request.dev_ctx
     body = request.json
     et_id = body.get("event_type_id")
@@ -817,55 +793,12 @@ def booking_create(request):
     if not start:
         raise DevApiError(400, "missing_field", "Field 'start' is required (ISO 8601).", details={"field": "start"})
 
-    # agent flows: daily cap + event-type allowlist + quiet hours + confirm-before-book policy
-    if ctx.actor == "connector":
-        _agent_daily_cap_check(ctx)
-        if not _connector_event_type_allowed(ctx, et):
-            raise DevApiError(403, "forbidden", "Connector is not allowed to book this event type.")
-
     # v3.3: the 2050 guard pipeline (freeze / access policy / standing orders /
     # attention budgets) — additive, default posture is allow.
     _a2050_guard(request, et, start, attendee)
 
     if ctx.mode == "test":
         _quiet_hours_check(ctx, _parse_dt(start))
-        sb = SandboxBooking.objects.create(
-            org=ctx.org,
-            api_key_id=ctx.key_id,
-            event_type=et,
-            event_type_name=et.name,
-            start=_parse_dt(start),
-            end=_parse_dt(start) + timedelta(minutes=body.get("duration_minutes") or et.duration_minutes or 30),
-            timezone=attendee.get("timezone") or "UTC",
-            status="confirmed",
-            attendee_name=(attendee.get("name") or "")[:120],
-            attendee_email=email[:255],
-            answers=body.get("answers") or {},
-            source="agent" if ctx.actor == "connector" else "api",
-            created_by_connector_id=ctx.connector_id,
-        )
-        emit_event(ctx.org, "sandbox.booking.created", sandbox_booking_dict(sb), mode="test")
-        record_mcp_action(ctx, "create_booking", booking_id=str(sb.id), payload={"sandbox": True})
-        return sandbox_booking_dict(sb), 201
-
-    # confirmation policy for agents (feature 63): the first call returns 428
-    # plus a fresh token; a retry carrying a valid, unconsumed token that
-    # matches this intent books immediately in the same request. Internal MCP
-    # tool dispatch may pre-validate the token (consume + intent merge) and
-    # flags the request as _confirmation_prevalidated to skip the re-check.
-    if ctx.actor == "connector" and connector_confirmation_required(ctx) \
-            and not getattr(request, "_confirmation_prevalidated", False):
-        supplied = str(body.get("confirmation_token") or "")
-        intent = consume_confirmation_token(ctx, supplied) if supplied else None
-        token_matches_intent = bool(
-            intent is not None
-            and (intent.get("event_type_id") in (None, str(et_id)))
-            and (intent.get("start") in (None, str(start))))
-        if not token_matches_intent:
-            token = issue_confirmation_token(ctx, {"event_type_id": et_id, "start": start, "attendee": attendee,
-                                                   "answers": body.get("answers") or {}})
-            raise DevApiError(428, "confirmation_required", details={"confirmation_token": token,
-                                                                     "expires_in_minutes": ctx.connector_row.confirmation_timeout_minutes})
     _quiet_hours_check(ctx, _parse_dt(start))
     try:
         payload = {
@@ -877,31 +810,16 @@ def booking_create(request):
         }
         if body.get("duration_minutes"):
             payload["duration_minutes"] = int(body["duration_minutes"])
-        if ctx.actor == "connector":
-            payload["idempotency_key"] = f"mcp:{ctx.connector_id}:{secrets.token_hex(8)}"
         result = engine_request("POST", "/bookings", json_body=payload, request=request)
-    except ApiError as exc:
-        if exc.code in ("slot_unavailable", "engine_error", "engine_unavailable", "captcha_missing", "captcha_invalid", "captcha_expired"):
-            record_mcp_action(ctx, "create_booking", payload={"error": exc.code}, result_status="error", error_code=exc.code)
+    except ApiError:
         raise
     booking_id = str(result.get("id") or result.get("booking", {}).get("id") or "")
     if booking_id:
         b = _org_bookings(ctx).filter(id=booking_id).first()
         if b:
-            if ctx.actor == "connector":
-                emit_event(ctx.org, "booking.created_by_agent",
-                           {"booking_id": booking_id, "connector_id": ctx.connector_id,
-                            "connector_name": ctx.connector_row.name}, mode="live")
-            else:
-                emit_event(ctx.org, "booking.created", booking_dict(b), mode="live")
-        record_mcp_action(ctx, "create_booking", booking_id=booking_id, payload={"event_type_id": et_id})
+            emit_event(ctx.org, "booking.created", booking_dict(b), mode="live")
     return result, 201
 
-
-def _connector_event_type_allowed(ctx, et) -> bool:
-    conn = ctx.connector_row
-    allowed = conn.allowed_event_types or []
-    return not allowed or str(et.id) in allowed or et.slug in allowed
 
 
 def _parse_dt(value: str):
@@ -933,49 +851,24 @@ def _engine_booking_mutation(request, booking_id: str, suffix: str, body: dict) 
 
 @dev_route(methods=("POST",), scope="write:bookings", group="bookings", idempotent=True)
 def booking_reschedule(request, booking_id):
-    from apps.devplatform.mcp_flow import record_mcp_action
-
     ctx = request.dev_ctx
     new_start = request.json.get("start") or request.json.get("new_start")
     if not new_start:
         raise DevApiError(400, "missing_field", "Field 'start' is required.", details={"field": "start"})
-    if ctx.mode == "test":
-        sb = SandboxBooking.objects.filter(org=ctx.org, id=booking_id).first()
-        if not sb:
-            raise DevApiError(404, "not_found", "Sandbox booking not found.")
-        sb.start = _parse_dt(new_start)
-        sb.end = sb.start + timedelta(minutes=sb.event_type.duration_minutes if sb.event_type else 30)
-        sb.save(update_fields=["start", "end"])
-        record_mcp_action(ctx, "reschedule_booking", booking_id=str(sb.id), payload={"start": new_start})
-        return sandbox_booking_dict(sb), 200
     b = _get_booking_for_mutation(ctx, booking_id)
-    if ctx.actor == "connector":
-        _quiet_hours_check(ctx, _parse_dt(new_start))
     result = _engine_booking_mutation(request, str(b.id), "reschedule", {"new_start": new_start})
     emit_event(ctx.org, "booking.rescheduled", {"booking_id": str(b.id), "new_start": new_start}, mode="live")
-    record_mcp_action(ctx, "reschedule_booking", booking_id=str(b.id), payload={"new_start": new_start})
     return result, 200
 
 
 @dev_route(methods=("POST",), scope="write:bookings", group="bookings", idempotent=True)
 def booking_cancel(request, booking_id):
-    from apps.devplatform.mcp_flow import record_mcp_action
-
     ctx = request.dev_ctx
     reason = request.json.get("reason")
-    if ctx.mode == "test":
-        sb = SandboxBooking.objects.filter(org=ctx.org, id=booking_id).first()
-        if not sb:
-            raise DevApiError(404, "not_found", "Sandbox booking not found.")
-        sb.status = "cancelled"
-        sb.save(update_fields=["status"])
-        record_mcp_action(ctx, "cancel_booking", booking_id=str(sb.id), payload={"reason": reason})
-        return sandbox_booking_dict(sb), 200
     b = _get_booking_for_mutation(ctx, booking_id)
     result = _engine_booking_mutation(request, str(b.id), "cancel", {"reason": reason or "cancelled via API"})
     emit_event(ctx.org, "booking.cancelled",
                {"booking_id": str(b.id), "reason": reason, "cancelled_by": ctx.actor}, mode="live")
-    record_mcp_action(ctx, "cancel_booking", booking_id=str(b.id), payload={"reason": reason})
     return result, 200
 
 
@@ -1259,29 +1152,11 @@ def waitlist_promote(request, entry_id):
 
 @dev_route(methods=("GET",), scope="read:calendars", group="calendars")
 def calendars_status(request):
-    from apps.platform.models import ConnectedAccount
-
-    ctx = request.dev_ctx
-    accounts = ConnectedAccount.objects.filter(org=ctx.org, revoked_at__isnull=True)
-    items = []
-    for a in accounts:
-        calendars = a.calendars.all()
-        last_sync = max((c.last_synced_at for c in calendars if c.last_synced_at), default=None)
-        items.append({
-            "id": str(a.id),
-            "provider": a.provider,
-            "email": a.provider_email,
-            "is_primary_write": a.is_primary_write,
-            "status": a.status,
-            "conflict_check": a.check_conflicts,
-            "calendars": [{
-                "external_id": c.external_calendar_id, "name": c.name,
-                "check_conflicts": c.check_conflicts,
-                "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
-            } for c in calendars],
-            "last_sync_at": last_sync.isoformat() if last_sync else None,
-        })
-    return {"items": items, "total": len(items)}, 200
+    """Native calendar connectors were removed in the platform evolution —
+    calendar connectivity is now delivered by marketplace connectors."""
+    return {"items": [], "total": 0,
+            "note": "Native connectors retired. Browse the connector marketplace "
+                    "at /api/v1/marketplace/catalog for calendar integrations."}, 200
 
 
 @dev_route(methods=("GET", "POST"), scope=None, group="workflows")

@@ -24,6 +24,12 @@ class _PostComposerScreenState extends ConsumerState<PostComposerScreen> {
   XFile? _thumbnail;
   bool _busy = false;
   bool _asStory = false;
+  // --- Ad Post (business-only) fields (Directive 4) ---
+  bool _asAd = false;
+  final _ctaLabel = TextEditingController();
+  final _ctaUrl = TextEditingController();
+  final _promoText = TextEditingController();
+  int _priceCents = 0;
 
   Future<void> _pickVideo() async {
     final picker = ImagePicker();
@@ -52,6 +58,15 @@ class _PostComposerScreenState extends ConsumerState<PostComposerScreen> {
         await api.publishStory(widget.orgSlug,
             XFileLike(videoBytes, _video!.name),
             kind: _video!.name.toLowerCase().endsWith('.mp4') ? 'video' : 'image');
+      } else if (_asAd && _ctaUrl.text.trim().isNotEmpty) {
+        await api.publishAd(widget.orgSlug,
+            XFileLike(videoBytes, _video!.name),
+            thumbBytes != null ? XFileLike(thumbBytes, _thumbnail!.name) : null,
+            caption: _caption.text.trim(),
+            ctaLabel: _ctaLabel.text.trim().isEmpty ? 'Learn more' : _ctaLabel.text.trim(),
+            ctaUrl: _ctaUrl.text.trim(),
+            promoPriceCents: _priceCents,
+            promoText: _promoText.text.trim());
       } else {
         await api.publishVideo(widget.orgSlug,
             XFileLike(videoBytes, _video!.name),
@@ -72,6 +87,9 @@ class _PostComposerScreenState extends ConsumerState<PostComposerScreen> {
 
   @override
   void dispose() {
+    _ctaLabel.dispose();
+    _ctaUrl.dispose();
+    _promoText.dispose();
     _caption.dispose();
     super.dispose();
   }
@@ -86,6 +104,37 @@ class _PostComposerScreenState extends ConsumerState<PostComposerScreen> {
           SwitchListTile(
             value: _asStory,
             onChanged: (v) => setState(() => _asStory = v),
+
+          SwitchListTile(
+            value: _asAd,
+            onChanged: (v) => setState(() => _asAd = v),
+            title: const Text('Post as Ad'),
+            subtitle: const Text('Business accounts: add a clickable CTA + price'),
+            activeColor: const Color(0xFF6D5CFF),
+          ),
+          if (_asAd && !_asStory) ...[
+            TextField(
+              controller: _ctaLabel,
+              decoration: const InputDecoration(labelText: 'CTA label (e.g. Book now)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ctaUrl,
+              decoration: const InputDecoration(labelText: 'CTA URL (business accounts only)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _promoText,
+              decoration: const InputDecoration(labelText: 'Promo text (optional)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              keyboardType: TextInputType.number,
+              onChanged: (v) => _priceCents = int.tryParse(v.replaceAll(',', '')) ?? 0,
+              decoration: const InputDecoration(labelText: 'Promo price (cents)'),
+            ),
+            const SizedBox(height: 8),
+          ],
             contentPadding: EdgeInsets.zero,
             title: const Text('Publish as story (24h)',
                 style: TextStyle(fontWeight: FontWeight.w800)),

@@ -18,7 +18,7 @@ from unittest import mock
 from django.test import TestCase, override_settings
 
 from core.auth import issue_auth_token
-from core.local_ai import hash_fallback_vector
+from core.deepseek_client import hash_fallback_vector
 
 from apps.accounts.models import User
 from apps.aetherai import knowledge as kb
@@ -46,6 +46,13 @@ class _BaseAiTestCase(TestCase):
     def setUpTestData(cls):
         cls.user = User.objects.create(email="ai-tests@aether.local", full_name="AI Tester",
                                        is_active=True)
+        # AI surfaces are subscription-gated since the platform evolution —
+        # give the test identity an enterprise business entitlement.
+        from apps.billing.models import Subscription
+        from apps.orgs.models import Organization
+
+        org = Organization.objects.create(name="AI Test Org", slug="ai-test-org", owner=cls.user)
+        Subscription.objects.create(org=org, tier="enterprise", status="active")
 
     def setUp(self):
         patcher = mock.patch("apps.aetherai.memory.embed", side_effect=_fake_embed)
@@ -54,7 +61,7 @@ class _BaseAiTestCase(TestCase):
         patcher2 = mock.patch("apps.aetherai.knowledge.embed", side_effect=_fake_embed)
         patcher2.start()
         self.addCleanup(patcher2.stop)
-        patcher3 = mock.patch("core.local_ai.embed", side_effect=_fake_embed)
+        patcher3 = mock.patch("core.deepseek_client.embed", side_effect=_fake_embed)
         patcher3.start()
         self.addCleanup(patcher3.stop)
 
@@ -71,7 +78,12 @@ class MemoryTests(_BaseAiTestCase):
         self.assertTrue(any("morning" in c for c in contents))
 
     def test_model_extraction_parsed_and_saved(self):
-        with mock.patch("apps.aetherai.memory.chat_text", side_effect=_fake_chat_text):
+        def _fake_completion(messages, **kwargs):
+            return {"model": "deepseek-chat",
+                    "choices": [{"message": {"content": _fake_chat_text(messages, **kwargs)}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 30}}
+
+        with mock.patch("core.deepseek_client.chat_completion", side_effect=_fake_completion):
             mem.extract(self.user, None, "Please always use email for reminders.")
         self.assertTrue(AiMemory.objects.filter(user=self.user, key="likes_email").exists())
 
@@ -181,11 +193,14 @@ def _fake_chat_completion(messages, tools=None, **kwargs):
 class ServiceAndApiTests(_BaseAiTestCase):
     def setUp(self):
         super().setUp()
-        p = mock.patch("core.local_ai.chat_completion", side_effect=_fake_chat_completion)
+        p = mock.patch("core.deepseek_client.chat_completion", side_effect=_fake_chat_completion)
         p.start()
         self.addCleanup(p.stop)
         self.org = Organization.objects.create(name="Glow Studio", slug="glow-studio",
                                                owner=self.user)
+        from apps.billing.models import Subscription
+
+        Subscription.objects.create(org=self.org, tier="enterprise", status="active")
         BusinessProfile.objects.create(org=self.org, category="beauty", city="Accra")
         kb.sync_all()
 
@@ -285,19 +300,27 @@ class ServiceAndApiTests(_BaseAiTestCase):
 
 
 # --------------------------------------------------------------------------------------
-# local_ai guard rails
+# deepseek_client guard rails
 # --------------------------------------------------------------------------------------
 
-class LocalAiGuardTests(TestCase):
-    def test_remote_host_blocked_by_default(self):
-        from core.local_ai import _validate_local_url
+class DeepSeekClientGuardTests(TestCase):
+    def test_context_pruner_caps_tokens(self):
+        from core.deepseek_client import estimate_tokens, prune_context
 
+        big = ("This is a grounding sentence about live scheduling data. " * 200)
+        pruned = prune_context(big, max_tokens=100)
+        self.assertLessEqual(estimate_tokens(pruned), 110)
+
+    def test_unconfigured_key_raises_actionable_error(self):
+        from unittest import mock
+
+        from core import deepseek_client
         from core.api import ApiError
 
-        with override_settings(AETHER_AI_ALLOW_REMOTE=False):
-            _validate_local_url("http://127.0.0.1:11434")  # ok
-            with self.assertRaises(ApiError):
-                _validate_local_url("https://api.openai.com/v1")
+        with mock.patch.object(deepseek_client, "deepseek_key", return_value=""):
+            with self.assertRaises(ApiError) as ctx:
+                deepseek_client.chat_completion([{"role": "user", "content": "hi"}])
+        self.assertIn("administrator", str(ctx.exception.message))
 
     def test_hash_fallback_vector_is_unit(self):
         v = hash_fallback_vector("hello world")

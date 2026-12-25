@@ -108,16 +108,12 @@ def _send_sms(org, booking, text: str) -> bool:
 
 
 def _send_whatsapp(org, booking, text: str) -> bool:
-    from core.integrations.whatsapp import send_text
-    from core.integrations.providers import IntegrationError
+    from core.message_sender import deliver
 
     if not booking.attendee_phone:
         return False
-    try:
-        send_text(booking.attendee_phone, text)
-        return True
-    except IntegrationError:
-        return False
+    result = deliver("whatsapp", booking.attendee_phone, text)
+    return bool(result.get("ok"))
 
 
 def _send_email(org, booking, key: str, context: dict) -> bool:

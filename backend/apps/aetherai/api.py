@@ -1,6 +1,7 @@
-"""Aether AI REST surface (/api/v1/ai/*).
+"""Aether AI REST surface (/api/v1/ai/*, also mounted at /api/v1/mobile/ai/*).
 
-Auth: platform JWT (same session family as web + mobile app).
+Auth: platform JWT (same session family as web + mobile app). AI surfaces are
+subscription-gated by apps.billing.middleware (402 + upgrade path).
 
   GET  /api/v1/ai/status                    — model, provider (always local), capabilities
   POST /api/v1/ai/chat                     — one chat turn {message, conversation_id?}
@@ -39,17 +40,26 @@ def _user(request):
 
 @api_route(methods=("GET",), auth="user", rate="120/60")
 def ai_status(request):
-    from core.local_ai import ai_health
+    from core.deepseek_client import ai_health
 
     health = ai_health()
+    from apps.billing.usage import check_ai_access
+
+    user = _user(request)
+    gate = check_ai_access(user)
     return JsonResponse({
-        "provider": "aether-local",
-        "external_api_key": False,
+        "provider": "deepseek",
+        "external_api_key": health["external_api_key"],
+        "api_key_configured": health["api_key_configured"],
         "online": health["online"],
         "model": health["model"],
         "configured_model": health["configured_model"],
-        "embed_model": health["embed_model"],
+        "reasoner_model": health["reasoner_model"],
+        "embed_provider": health["embed_provider"],
         "models_installed": health["models_installed"],
+        "ai_enabled": gate["allowed"],
+        "gate_code": gate["code"],
+        "usage": gate["usage"],
         "capabilities": ["chat", "deep_memory", "platform_knowledge", "booking_tools",
                          "search", "history", "memory_management"],
         "knowledge_chunks": knowledge_rows(),

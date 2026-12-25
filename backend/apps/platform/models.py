@@ -69,53 +69,6 @@ class NotificationTemplate(models.Model):
         constraints = [models.UniqueConstraint(fields=["key", "locale"], name="notif_templates_key_locale_unique")]
 
 
-class Webhook(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    org = models.ForeignKey("orgs.Organization", on_delete=models.CASCADE, related_name="webhooks")
-    url = models.URLField(max_length=500)
-    secret_enc = models.BinaryField(null=True, blank=True)  # Fernet-encrypted signing secret
-    secret_hash = models.CharField(max_length=64)           # sha256 for lookup/integrity
-    events = models.JSONField(default=list)                 # subset of WEBHOOK_EVENTS
-    is_active = models.BooleanField(default=True)
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
-    created_at = models.DateTimeField(default=utcnow, editable=False)
-    updated_at = models.DateTimeField(auto_now=True)
-    # --- v3.2 developer platform ---
-    mode = models.CharField(max_length=8, blank=True, default="live")         # live | test
-    api_version = models.CharField(max_length=40, blank=True, default="")     # "" = legacy envelope
-    last_delivery_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        db_table = "webhooks"
-
-
-class WebhookDelivery(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    webhook = models.ForeignKey(Webhook, on_delete=models.CASCADE, related_name="deliveries")
-    event_type = models.CharField(max_length=64)
-    payload = models.JSONField(default=dict)
-    response_status = models.IntegerField(null=True, blank=True)
-    response_body = models.TextField(blank=True, default="")
-    attempts = models.IntegerField(default=0)
-    next_retry_at = models.DateTimeField(null=True, blank=True)
-    delivered_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(default=utcnow, editable=False, db_index=True)
-    # --- v3.2 developer platform ---
-    status = models.CharField(max_length=16, blank=True, default="",
-                              help_text="pending|delivered|failed|dead. Empty = legacy row.")
-    mode = models.CharField(max_length=8, blank=True, default="live")
-    api_version = models.CharField(max_length=40, blank=True, default="")
-    data_json = models.JSONField(default=dict, blank=True, help_text="Structured event data for v2 envelope.")
-    last_error = models.TextField(blank=True, default="")
-
-    class Meta:
-        db_table = "webhook_deliveries"
-        indexes = [
-            models.Index(fields=["webhook", "created_at"], name="webhook_deliveries_wh_idx"),
-            GinIndex(fields=["payload"], name="webhook_deliveries_payload_gin"),
-        ]
-
-
 class ApiKey(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     org = models.ForeignKey("orgs.Organization", on_delete=models.CASCADE, related_name="api_keys")
@@ -325,117 +278,6 @@ class OutboxEvent(models.Model):
 # --------------------------------------------------------------------------------------
 
 
-class ConnectedAccount(models.Model):
-    """Encrypted OAuth/credential account for one integration provider.
-
-    Secrets (access/refresh tokens, CalDAV passwords) live ONLY in the *_enc
-    columns, encrypted with the exact Fernet helpers used for
-    apikey_secret_enc / webhook_secret_enc (core.crypto). Health is refreshed
-    by the integrations_health Celery sweep.
-    """
-
-    PROVIDERS = [(v, v) for v in INTEGRATION_PROVIDERS]
-    STATUSES = [(v, v) for v in CONNECTED_ACCOUNT_STATUSES]
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    org = models.ForeignKey("orgs.Organization", null=True, blank=True, on_delete=models.CASCADE, related_name="connected_accounts")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="connected_accounts")
-    provider = models.CharField(max_length=16, choices=PROVIDERS, db_index=True)
-    provider_account_id = models.CharField(max_length=255, blank=True, default="")
-    provider_email = models.CharField(max_length=255, blank=True, default="")
-    display_name = models.CharField(max_length=255, blank=True, default="")
-
-    access_token_enc = models.BinaryField(null=True, blank=True)
-    refresh_token_enc = models.BinaryField(null=True, blank=True)
-    token_expires_at = models.DateTimeField(null=True, blank=True)
-    scopes = models.JSONField(default=list, blank=True)
-
-    # connection source: direct OAuth (providers.py) or Nango-managed (nango.py)
-    SOURCES = [("direct", "direct"), ("nango", "nango")]
-    source = models.CharField(max_length=12, choices=SOURCES, default="direct", db_index=True)
-    nango_connection_id = models.CharField(max_length=255, blank=True, default="", db_index=True)
-
-
-
-
-
-
-
-    # calendar behavior
-    is_primary_write = models.BooleanField(default=False)   # bookings are mirrored here
-    check_conflicts = models.BooleanField(default=False)    # external busy blocks slots
-
-    status = models.CharField(max_length=16, choices=STATUSES, default="connected")
-    last_health_at = models.DateTimeField(null=True, blank=True)
-    last_refresh_error = models.CharField(max_length=500, blank=True, default="")
-
-    created_at = models.DateTimeField(default=utcnow, editable=False)
-    updated_at = models.DateTimeField(auto_now=True)
-    revoked_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        db_table = "connected_accounts"
-        indexes = [
-            models.Index(fields=["org", "provider"], name="conn_acct_org_prov_idx"),
-            models.Index(fields=["user", "provider"], name="conn_acct_user_prov_idx"),
-        ]
-
-    @property
-    def is_active(self) -> bool:
-        return self.revoked_at is None and self.status in ("connected", "expired")
-
-
-class IntegrationErrorLog(models.Model):
-    """Per-provider error log for integrations + notification delivery.
-
-    Rows are written by Novu triggers, token refresh failures, sync sweeps
-    and webhook handlers so admins can review integration health. Never
-    store secrets here — messages are truncated and scrubbed upstream.
-    """
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    provider = models.CharField(max_length=32, db_index=True)
-    kind = models.CharField(max_length=48, db_index=True)   # e.g. novu.error, token_refresh_failed
-    message = models.CharField(max_length=500, blank=True, default="")
-    context = models.JSONField(default=dict, blank=True)
-    org = models.ForeignKey("orgs.Organization", null=True, blank=True, on_delete=models.CASCADE, related_name="integration_errors")
-    created_at = models.DateTimeField(default=utcnow, editable=False)
-
-    class Meta:
-        db_table = "integration_error_logs"
-        indexes = [models.Index(fields=["provider", "created_at"], name="int_err_provider_idx")]
-
-
-class CalendarSyncState(models.Model):
-    """One external calendar of a ConnectedAccount + its sync cursor.
-
-    ``watch_channel_id`` / ``watch_expires_at`` carry Google Calendar push
-    channels; Microsoft Graph subscriptions use the same pair plus
-    ``watch_resource``. Delta syncs advance ``sync_cursor`` (Google nextSyncToken,
-    Microsoft deltaLink, CalDAV sync-token).
-    """
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    account = models.ForeignKey(ConnectedAccount, on_delete=models.CASCADE, related_name="calendars")
-    external_calendar_id = models.CharField(max_length=500)
-    name = models.CharField(max_length=255, blank=True, default="")
-    color = models.CharField(max_length=9, default="#4F46E5")
-    is_primary = models.BooleanField(default=False)
-    check_conflicts = models.BooleanField(default=False)     # include in busy computation
-    sync_cursor = models.TextField(blank=True, default="")
-    watch_channel_id = models.CharField(max_length=255, blank=True, default="")
-    watch_resource = models.CharField(max_length=500, blank=True, default="")
-    watch_expires_at = models.DateTimeField(null=True, blank=True)
-    last_synced_at = models.DateTimeField(null=True, blank=True)
-    last_sync_error = models.CharField(max_length=500, blank=True, default="")
-    created_at = models.DateTimeField(default=utcnow, editable=False)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = "calendar_sync_states"
-        constraints = [
-            models.UniqueConstraint(fields=["account", "external_calendar_id"], name="calendar_sync_account_cal_unique"),
-        ]
 
 
 class ExternalBusyBlock(models.Model):
@@ -448,7 +290,6 @@ class ExternalBusyBlock(models.Model):
 
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="external_busy_blocks")
-    account = models.ForeignKey(ConnectedAccount, null=True, blank=True, on_delete=models.CASCADE, related_name="busy_blocks")
     external_calendar_id = models.CharField(max_length=500, blank=True, default="")
     external_event_uid = models.CharField(max_length=500, blank=True, default="")
     starts_at = models.DateTimeField(db_index=True)

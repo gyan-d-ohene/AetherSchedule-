@@ -17,3 +17,6 @@ django-cors-headers>=4.4
 whitenoise>=6.8            # static file serving (admin CSS) behind gunicorn
 django-allauth>=65.4        # social authentication (providers enabled via env credentials)
 croniter>=3.0,<7.0           # schedule parsing for scheduled reports (mature cron library)
+openai>=1.60                 # DeepSeek API client (OpenAI-compatible SDK) — Directive 1
+# Voice bot ML extras (Whisper STT + Coqui TTS) are OPTIONAL: backend/requirements-voice.txt,
+# installed only in the support-worker image.

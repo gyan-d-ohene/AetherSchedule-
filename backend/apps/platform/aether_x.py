@@ -11,9 +11,9 @@ Architecture:
     activity record and recovery path where supported.
 
 LLM provider: the platform's OWN local open-weight model, served through the
-Ollama-compatible endpoint configured by ``AETHER_AI_BASE_URL`` (see
-core.local_ai). No external AI provider and no AI API key exist anywhere in
-the platform. When the local model is unreachable (or AETHER_AI_MODE=mock),
+DeepSeek API (the platform's only AI provider; see
+core.deepseek_client). The key lives in the encrypted RuntimeConfig store;
+core/deepseek_client.py). When the API is unreachable (or AETHER_AI_MODE=mock),
 a deterministic local provider supports a limited set of rule-based responses
 without making any remote model calls.
 """
@@ -615,15 +615,14 @@ def _do_reschedule(booking_id, new_start, ctx: ToolContext) -> dict:
 
 
 def _llm_chat(messages: list[dict], tools: list[dict]) -> dict:
-    """Chat completion on the platform's OWN local open-weight model
-    (core.local_ai — Ollama-compatible, no external AI provider). Falls back
-    to the deterministic offline provider when the local model is down or
-    AETHER_AI_MODE == "mock" (tests / offline demos)."""
+    """Chat completion via the DeepSeek API (core.deepseek_client). Falls
+    back to the deterministic offline provider when DeepSeek is not
+    configured/online or AETHER_AI_MODE == "mock" (tests / offline demos)."""
     from django.conf import settings
 
-    from core.local_ai import chat_completion, server_models
+    from core.deepseek_client import ai_health, chat_completion
 
-    if (getattr(settings, "AETHER_AI_MODE", "") or "") == "mock" or not server_models():
+    if (getattr(settings, "AETHER_AI_MODE", "") or "") == "mock" or not ai_health()["online"]:
         return offline_provider(messages, tools)
     return chat_completion(messages, tools=tools, temperature=0.4)
 

@@ -19,7 +19,7 @@ import logging
 from django.conf import settings
 from django.db.models import Q
 
-from core.local_ai import cosine, embed, hash_fallback_vector
+from core.deepseek_client import cosine, embed, hash_fallback_vector
 
 from apps.aetherai.models import AiKnowledge
 

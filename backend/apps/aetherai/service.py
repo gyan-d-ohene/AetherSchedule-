@@ -37,8 +37,56 @@ from apps.aetherai.tools import execute_tool, tool_defs
 
 log = logging.getLogger("aether.ai.service")
 
-MAX_TOOL_ROUNDS = 4
 SUMMARY_AFTER_MESSAGES = 12
+
+_SURFACE_USAGE_MAP = {"app": "app", "web": "web", "admin": "admin_copilot"}
+
+
+def _record_usage(data: dict, *, user, conversation=None, surface: str | None = None) -> None:
+    """Persist one DeepSeek call to the AiUsageLog ledger (Directive 6:
+    every token is accounted). Internal best-effort — never breaks a turn."""
+    try:
+        from django.conf import settings as dj
+
+        usage = (data or {}).get("usage") or {}
+        if not usage:
+            return
+        from apps.billing.usage import record_usage, resolve_business_org
+
+        org = resolve_business_org(user) if user is not None else None
+        record_usage(
+            org=org, user=user,
+            surface=surface or _SURFACE_USAGE_MAP.get(getattr(conversation, "surface", "app"), "app"),
+            model=str((data or {}).get("model") or ""),
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
+            latency_ms=int(usage.get("latency_ms") or 0) or 0,
+            conversation_id=str(getattr(conversation, "id", "") or ""),
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("ai usage recording failed", exc_info=True)
+
+
+def enforce_session_limit(user, conversation):
+    """Directive 7: hard turn cap per session. At the limit the thread is
+    auto-archived (summary generated) and a NEW session is returned — the
+    cutoff is communicated, never silent."""
+    from django.conf import settings as dj
+
+    limit = int(getattr(dj, "AI_SESSION_TURN_LIMIT", 20))
+    turns = conversation.messages.filter(role="user").count()
+    if turns < limit:
+        return conversation, False
+    try:
+        memory.summarize(conversation)
+    except Exception:  # noqa: BLE001
+        pass
+    conversation.is_archived = True
+    conversation.save(update_fields=["is_archived", "updated_at"])
+    fresh = AiConversation.objects.create(user=user, surface=conversation.surface,
+                                          title="New chat")
+    log.info("ai session auto-archived conv=%s turns=%s", conversation.id, turns)
+    return fresh, True
 
 SYSTEM_PROMPT = """You are Aether — the built-in AI of AetherSchedule, an enterprise booking
 platform. You talk to logged-in users on the mobile app and web. You run on the platform's own
@@ -307,11 +355,15 @@ def _build_context(user, content: str, conversation: AiConversation) -> tuple[st
 
 def run_user_turn(user, conversation: AiConversation, content: str, *, request=None) -> dict:
     """Full turn. Returns {"conversation_id", "reply", "message_id", "tools", "latency_ms"}."""
+    from django.conf import settings as dj
+
     content = (content or "").strip()[:8000]
     if not content:
         raise ApiError(400, "empty_message", "Message is empty.")
 
     started = time.monotonic()
+    session_archived = False
+    conversation, session_archived = enforce_session_limit(user, conversation)
     AiMessage.objects.create(conversation=conversation, role="user", content=content)
 
     system, memories, chunks = _build_context(user, content, conversation)
@@ -320,8 +372,10 @@ def run_user_turn(user, conversation: AiConversation, content: str, *, request=N
     history = [{"role": m.role, "content": m.content} for m in reversed(recent)]
     messages = [{"role": "system", "content": system}, *history]
 
-    from core.local_ai import chat_completion
+    from core.deepseek_client import chat_completion
+    from django.conf import settings as _s
 
+    max_tool_rounds = int(getattr(_s, "AI_TOOL_ROUNDS_MAX", 4))
     tools_used: list[dict] = []
     reply = ""
     model_name = ""
@@ -350,6 +404,7 @@ def run_user_turn(user, conversation: AiConversation, content: str, *, request=N
                 try:
                     data = chat_completion(grounded, tools=None, temperature=0.3, max_tokens=450)
                     model_name = data.get("model") or model_name
+                    _record_usage(data, user=user, conversation=conversation)
                     reply = ((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
                 except ApiError:
                     reply = ""
@@ -360,10 +415,11 @@ def run_user_turn(user, conversation: AiConversation, content: str, *, request=N
 
     # ---- free-form tool loop ---------------------------------------------------------
     if not reply:
-        for _ in range(MAX_TOOL_ROUNDS):
+        for _ in range(max_tool_rounds):
             data = chat_completion(messages, tools=tool_defs(), temperature=0.3, max_tokens=700)
             msg = (data.get("choices") or [{}])[0].get("message", {})
             model_name = data.get("model") or model_name
+            _record_usage(data, user=user, conversation=conversation)
             calls = msg.get("tool_calls") or []
             if not calls:
                 reply = (msg.get("content") or "").strip()
@@ -418,6 +474,8 @@ def run_user_turn(user, conversation: AiConversation, content: str, *, request=N
         "tools": tools_used,
         "latency_ms": latency_ms,
         "model": model_name,
+        "session_archived": session_archived,
+        "session_turn_limit": int(getattr(dj, "AI_SESSION_TURN_LIMIT", 20)),
         "memory_used": [str(m.id) for m in memories],
         "knowledge_used": [str(k.id) for k in chunks],
     }

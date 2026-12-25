@@ -115,6 +115,12 @@ INSTALLED_APPS = [
     "apps.control",
     "apps.mobile",
     "apps.aetherai",
+    "apps.billing",
+    "apps.customer_close",
+    "apps.lead_scout",
+    "apps.support_automation",
+    "apps.marketplace",
+    "apps.growth",
 ]
 
 # django-allauth — social authentication. Provider apps are added at boot for
@@ -158,6 +164,7 @@ MIDDLEWARE = [
     "core.middleware.MaintenanceModeMiddleware",
     "apps.envcontrol.middleware.KillSwitchMiddleware",
     "apps.envcontrol.middleware.ConfigVersionMiddleware",
+    "apps.billing.middleware.SubscriptionGateMiddleware",
 ]
 
 # allauth middleware must run AFTER SessionMiddleware (session store is what
@@ -339,22 +346,82 @@ ZOOM_WEBHOOK_SECRET = env("ZOOM_WEBHOOK_SECRET", "") or ""
 # (production default 1; set 0 only for local development against stub IdPs).
 SSO_REQUIRE_SIGNED_RESPONSES = env("SSO_REQUIRE_SIGNED_RESPONSES", "1", cast=bool)
 
-# --- Aether AI: the platform's OWN local open-weight model (NO external AI provider) ---
-# Every AI surface (user assistant, Aether X, operator copilot, concierge) runs
-# against a private local inference server (Ollama by default). No OPENAI_API_KEY,
-# no third-party AI credentials — the model weights live on the operator's host.
-AETHER_AI_BASE_URL = env("AETHER_AI_BASE_URL", "http://127.0.0.1:11434") or "http://127.0.0.1:11434"
-AETHER_AI_MODEL = env("AETHER_AI_MODEL", "qwen2.5:0.5b-instruct") or "qwen2.5:0.5b-instruct"
-AETHER_AI_FALLBACK_MODELS = env("AETHER_AI_FALLBACK_MODELS", "llama3.2:1b") or "llama3.2:1b"
-AETHER_AI_EMBED_MODEL = env("AETHER_AI_EMBED_MODEL", "nomic-embed-text") or "nomic-embed-text"
-AETHER_AI_TEMPERATURE = float(env("AETHER_AI_TEMPERATURE", "0.3") or 0.3)
-AETHER_AI_TIMEOUT = env("AETHER_AI_TIMEOUT", "120", cast=int) or 120
-# Guard rail: remote AI endpoints are rejected unless explicitly allowed.
-AETHER_AI_ALLOW_REMOTE = env("AETHER_AI_ALLOW_REMOTE", "0", cast=bool)
+# --- Aether AI: DeepSeek API — the platform's ONLY AI provider ----------------
+# The API key itself is NOT set here. It lives in the encrypted RuntimeConfig
+# store and is managed from the administrator panel (Configuration → AI);
+# core.deepseek_client reads it at call time. These knobs are deployment
+# defaults; operators override them from the Admin Dashboard.
+DEEPSEEK_BASE_URL = env("DEEPSEEK_BASE_URL", "https://api.deepseek.com") or "https://api.deepseek.com"
+DEEPSEEK_CHAT_MODEL = env("DEEPSEEK_CHAT_MODEL", "deepseek-chat") or "deepseek-chat"        # flash variant — all user-facing surfaces
+DEEPSEEK_REASONER_MODEL = env("DEEPSEEK_REASONER_MODEL", "deepseek-reasoner") or "deepseek-reasoner"  # internal CC agent ONLY
+DEEPSEEK_TEMPERATURE = float(env("DEEPSEEK_TEMPERATURE", "0.3") or 0.3)
+DEEPSEEK_TIMEOUT = env("DEEPSEEK_TIMEOUT", "120", cast=int) or 120
 # Deep-memory / knowledge retrieval tuning (apps.aetherai)
 AETHER_AI_MAX_MEMORIES = env("AETHER_AI_MAX_MEMORIES", "8", cast=int) or 8
 AETHER_AI_MAX_KNOWLEDGE = env("AETHER_AI_MAX_KNOWLEDGE", "6", cast=int) or 6
 AETHER_AI_KNOWLEDGE_TTL_HOURS = env("AETHER_AI_KNOWLEDGE_TTL_HOURS", "24", cast=int) or 24
+
+# --- AI governance (Directive 7) ------------------------------------------------
+AI_CONTEXT_TOKEN_CAP = env("AI_CONTEXT_TOKEN_CAP", "500", cast=int) or 500      # max RAG context tokens sent to DeepSeek
+AI_SESSION_TURN_LIMIT = env("AI_SESSION_TURN_LIMIT", "20", cast=int) or 20      # hard turns per conversation, then auto-archive
+AI_FILE_MAX_BYTES = env("AI_FILE_MAX_BYTES", str(5 * 1024 * 1024)) or str(5 * 1024 * 1024)  # 5 MB
+AI_FILE_MAX_PAGES = env("AI_FILE_MAX_PAGES", "50", cast=int) or 50
+AI_TOOL_ROUNDS_MAX = env("AI_TOOL_ROUNDS_MAX", "4", cast=int) or 4
+
+# --- Subscription tiers (Directive 5) ------------------------------------------
+# Monthly token allowances per tier; -1 = unlimited. Managed pricing lives in
+# apps.billing (single source of truth); these env knobs are deployment
+# defaults the billing service reads on boot.
+SUBSCRIPTION_TIERS = {
+    # The feature matrix is the complete entitlement contract — rendered on
+    # the pricing page and enforced by apps.billing.tiers.require_feature.
+    # Semantics: -1 unlimited, 0 disabled. outcome_attribution: 0 none,
+    # 1 basic (clicks + leads), 2 full (clicks + leads + revenue).
+    "free": {
+        "label": "Free", "price_usd_month": 0, "ai_tokens_month": 0, "ai_enabled": False,
+        "features": {
+            "topics_per_day": 0, "profile_audits_per_month": 0, "competitor_radar_rivals": 0,
+            "predictive_scheduling": False, "outcome_attribution": 0, "human_handoffs_per_month": 0,
+            "content_channels": 1, "ad_posts": False, "external_links": False, "seats": 1,
+            "marketplace_seller": False, "dev_api": False, "white_label": False, "sso": False,
+            "priority_support": False, "sla": False,
+        },
+    },
+    "growth": {
+        "label": "Growth", "price_usd_month": 29, "ai_tokens_month": 10_000, "ai_enabled": True,
+        "features": {
+            "topics_per_day": 3, "profile_audits_per_month": 1, "competitor_radar_rivals": 1,
+            "predictive_scheduling": False, "outcome_attribution": 1, "human_handoffs_per_month": 50,
+            "content_channels": 5, "ad_posts": True, "external_links": True, "seats": 3,
+            "marketplace_seller": True, "dev_api": False, "white_label": False, "sso": False,
+            "priority_support": False, "sla": False,
+        },
+    },
+    "dominance": {
+        "label": "Dominance", "price_usd_month": 199, "ai_tokens_month": 100_000,
+        "ai_enabled": True, "priority_support": True,
+        "features": {
+            "topics_per_day": 10, "profile_audits_per_month": 4, "competitor_radar_rivals": 5,
+            "predictive_scheduling": True, "outcome_attribution": 2, "human_handoffs_per_month": -1,
+            "content_channels": 15, "ad_posts": True, "external_links": True, "seats": 10,
+            "marketplace_seller": True, "dev_api": True, "white_label": False, "sso": False,
+            "priority_support": True, "sla": False,
+        },
+    },
+    "enterprise": {
+        "label": "Enterprise", "price_usd_month": 999, "ai_tokens_month": -1,
+        "ai_enabled": True, "priority_support": True, "sla": True, "custom": True,
+        "features": {
+            "topics_per_day": -1, "profile_audits_per_month": -1, "competitor_radar_rivals": -1,
+            "predictive_scheduling": True, "outcome_attribution": 2, "human_handoffs_per_month": -1,
+            "content_channels": -1, "ad_posts": True, "external_links": True, "seats": -1,
+            "marketplace_seller": True, "dev_api": True, "white_label": True, "sso": True,
+            "priority_support": True, "sla": True,
+        },
+    },
+}
+AI_TOPUP_UNIT_PRICE_PER_1K = float(env("AI_TOPUP_UNIT_PRICE_PER_1K", "0.05") or 0.05)  # $ per 1,000 requests
+AI_USAGE_WARNING_LEVELS = (0.75, 0.90, 1.00)  # yellow / orange / hard-block thresholds
 
 # --- rate limits --------------------------------------------------------------
 RATE_LIMIT_LOGIN = env("RATE_LIMIT_LOGIN", "30/300") or "30/300"

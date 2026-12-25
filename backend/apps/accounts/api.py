@@ -81,6 +81,8 @@ def user_dict(u: User) -> dict:
         "email_verified": u.email_verified,
         "is_2fa_enabled": u.is_2fa_enabled,
         "is_platform_admin": u.is_platform_admin,
+        "account_type": getattr(u, "account_type", "consumer"),
+        "business_verified": getattr(u, "account_type", "consumer") == "business",
         "has_avatar": bool(u.avatar),
         "avatar_url": f"/uploads/avatars/{u.avatar}" if u.avatar else None,
         "public_slug": u.public_slug,

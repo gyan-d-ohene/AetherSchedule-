@@ -45,7 +45,7 @@ class AiKnowledgeAdmin(admin.ModelAdmin):
 
     @admin.action(description="Re-embed selected knowledge rows with the local model")
     def action_reindex(self, request, queryset):
-        from core.local_ai import embed, hash_fallback_vector
+        from core.deepseek_client import embed, hash_fallback_vector
 
         try:
             vecs = embed([f"{k.title}. {k.content}"[:900] for k in queryset])

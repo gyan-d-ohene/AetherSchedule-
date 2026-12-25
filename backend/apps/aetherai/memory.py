@@ -22,7 +22,25 @@ import re
 from django.conf import settings
 from django.db.models import F
 
-from core.local_ai import chat_text, cosine, embed, extract_json, hash_fallback_vector
+from core.deepseek_client import cosine, embed, extract_json, hash_fallback_vector
+
+
+def _log_internal_usage(data: dict, *, surface: str, conversation=None) -> None:
+    """Ledger internal model calls (memory extraction, summaries) — Directive 6."""
+    try:
+        usage = (data or {}).get("usage") or {}
+        if not usage:
+            return
+        from apps.billing.usage import record_usage, resolve_business_org
+
+        user = getattr(conversation, "user", None)
+        record_usage(org=resolve_business_org(user), user=user, surface=surface,
+                     model=str((data or {}).get("model") or ""),
+                     prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                     completion_tokens=int(usage.get("completion_tokens") or 0),
+                     conversation_id=str(getattr(conversation, "id", "") or ""))
+    except Exception:  # noqa: BLE001
+        pass
 
 from apps.aetherai.models import AiMemory
 
@@ -103,10 +121,11 @@ def extract(user, conversation, user_message: str, assistant_reply: str = "") ->
     items: list[dict] = []
     prompt = EXTRACT_PROMPT + user_message[:1500]
     try:
-        raw = chat_text(
-            [{"role": "user", "content": prompt}],
-            temperature=0.0, max_tokens=220,
-        )
+        from core.deepseek_client import chat_completion as _cc
+
+        data = _cc([{"role": "user", "content": prompt}], temperature=0.0, max_tokens=220)
+        raw = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        _log_internal_usage(data, surface="memory", conversation=conversation)
         parsed = extract_json(raw)
         if isinstance(parsed, dict):
             parsed = [parsed]
@@ -172,7 +191,7 @@ def extract(user, conversation, user_message: str, assistant_reply: str = "") ->
     return saved
 
 
-_NAME_RE = re.compile(r"\b(?:i am|i'm|im|my name is|call me|this is)\s+([A-Z][\w'-]{1,24})\b")
+_NAME_RE = re.compile(r"\b(?:i am|i'm|im|my name is|call me|this is)\s+([A-Z][\w'-]{1,24})\b", re.I)
 _PREFER_RE = re.compile(r"\b(?:i (?:prefer|like|love|usually want|always want)|usually|always)\s+"
                         r"([\w\s,]{4,60}?)(?:\.|!|$|\n)", re.I)
 _GOAL_RE = re.compile(r"\b(?:i (?:want|need|plan) to|help me|looking to)\s+([\w\s,]{4,70}?)(?:\.|!|$|\n)", re.I)
@@ -207,10 +226,12 @@ def summarize(conversation) -> str | None:
         return None
     old = msgs[:-6]
     transcript = "\n".join(f"{m.role}: {m.content[:400]}" for m in old[-14:])
-    text = chat_text(
-        [{"role": "user", "content": SUMMARY_PROMPT + transcript[:6000]}],
-        temperature=0.1, max_tokens=200,
-    )
+    from core.deepseek_client import chat_completion as _cc
+
+    data = _cc([{"role": "user", "content": SUMMARY_PROMPT + transcript[:6000]}],
+               temperature=0.1, max_tokens=200)
+    _log_internal_usage(data, surface="summary", conversation=conversation)
+    text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
     text = (text or "").strip()[:1200]
     if not text:
         return None

@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This guide describes organization-level configuration and operating workflows in the AetherSchedule V4 web application. Available actions are determined by the caller's organization membership, assigned permissions, deployment configuration, and the credentials available for external providers.
+This guide describes organization-level configuration and operating workflows in the AetherSchedule V1 web application. Available actions are determined by the caller's organization membership, assigned permissions, deployment configuration, and the credentials available for external providers.
 
 The primary audience is organization owners, organization administrators, and team managers. API-level contracts are documented in `API_DOCUMENTATION.md` and `CONTRACTS.md`.
 
@@ -50,7 +50,7 @@ The customer view at `/dashboard/customers` aggregates attendee activity from bo
 
 The repository contains event-type price metadata, payment-related records, provider configuration, and selected payment integration paths. These components do not, by themselves, establish a complete payment acceptance, reconciliation, refund, or settlement system.
 
-The current V4 package does not provide a payment-collection workflow. Event types and database models retain payment-related fields for compatibility, but the booking engine does not initiate payment collection based on `requires_payment`. The integration API does not expose checkout or payment-ledger routes, and the outbox consumer does not process `payment.required` events. Do not use these fields to communicate a payment obligation or enable payment-required event types in production. A stored payment status is not evidence of provider-side settlement.
+The current V1 package does not provide a payment-collection workflow. Event types and database models retain payment-related fields for compatibility, but the booking engine does not initiate payment collection based on `requires_payment`. The integration API does not expose checkout or payment-ledger routes, and the outbox consumer does not process `payment.required` events. Do not use these fields to communicate a payment obligation or enable payment-required event types in production. A stored payment status is not evidence of provider-side settlement.
 
 ## 8. Group scheduling and routing
 

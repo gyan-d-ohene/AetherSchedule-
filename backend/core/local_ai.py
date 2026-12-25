@@ -304,3 +304,178 @@ def hash_fallback_vector(text: str, dim: int = EMBED_DIM) -> list[float]:
         h = int(hashlib.md5(token.encode()).hexdigest(), 16)
         vec[h % dim] += 1.0
     return _normalize(vec)
+
+
+# --------------------------------------------------------------------------------------
+# tool registry — every OSS integration exposed as a callable AI tool
+# --------------------------------------------------------------------------------------
+# Apps register their tools at boot (apps.<app>.registry). The registry is the
+# single place where tools are declared (OpenAI function schema), dispatched
+# and audited — local_ai stays the one module every AI surface talks through.
+#
+#   @register_tool(kind="read", description="...")
+#   def scout_discover(args: dict, context: dict) -> dict: ...
+#
+# Tools receive (args, context) and MUST return a JSON-serializable dict.
+# A tool failure returns {"ok": False, "error": ...} to the model instead of
+# raising — a broken integration degrades the conversation, never crashes it.
+# --------------------------------------------------------------------------------------
+
+_TOOL_REGISTRY: dict[str, dict] = {}
+
+
+def register_tool(name: str, *, description: str = "", kind: str = "read",
+                  args_schema: dict | None = None, required: list[str] | None = None):
+    """Class-style decorator registering a callable as an AI tool.
+
+    kind: read | write | danger (danger tools require explicit confirmation in
+    the calling surface; the registry only labels them).
+    """
+    def decorator(fn):
+        _TOOL_REGISTRY[name] = {
+            "name": name, "fn": fn, "kind": kind, "description": description,
+            "args_schema": args_schema or {}, "required": required or [],
+        }
+        return fn
+    return decorator
+
+
+def tool_defs(*, kinds: list[str] | None = None) -> list[dict]:
+    """OpenAI-compatible `tools` payload for all (or selected kinds of) tools."""
+    out = []
+    for tool in sorted(_TOOL_REGISTRY.values(), key=lambda t: t["name"]):
+        if kinds and tool["kind"] not in kinds:
+            continue
+        properties = {k: {"type": v} for k, v in tool["args_schema"].items()} \
+            if isinstance(tool["args_schema"], dict) else {}
+        out.append({
+            "type": "function",
+            "function": {
+                "name": tool["name"], "description": tool["description"],
+                "parameters": {"type": "object", "properties": properties,
+                               "required": tool["required"]},
+            },
+        })
+    return out
+
+
+def registry_snapshot() -> list[dict]:
+    """Registry introspection for the admin console / status endpoints."""
+    return [{"name": t["name"], "kind": t["kind"], "description": t["description"],
+             "module": getattr(t["fn"], "__module__", "?"),
+             "function": getattr(t["fn"], "__name__", "?")}
+            for t in sorted(_TOOL_REGISTRY.values(), key=lambda t: t["name"])]
+
+
+def execute_tool(name: str, args: dict | None = None, context: dict | None = None) -> dict:
+    """Dispatch one registered tool. Failures degrade into the payload."""
+    tool = _TOOL_REGISTRY.get(name)
+    if tool is None:
+        return {"ok": False, "error": f"unknown tool: {name}"}
+    try:
+        result = tool["fn"](dict(args or {}), dict(context or {}))
+        if not isinstance(result, dict):
+            result = {"ok": bool(result), "result": result}
+        result.setdefault("ok", True)
+        return result
+    except Exception as exc:  # noqa: BLE001 — tool isolation: report, don't raise
+        log.warning("tool %s failed: %s", name, exc)
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "tool": name}
+
+
+# --------------------------------------------------------------------------------------
+# vision — Qwen2.5-VL / multimodal image understanding on the local server
+# --------------------------------------------------------------------------------------
+
+VL_MODEL_FALLBACKS = ["qwen2.5-vl:7b", "llava:13b", "llava:7b", "moondream"]
+
+
+def resolve_vl_model() -> str | None:
+    """Best installed vision-language model (configured -> fallbacks -> None)."""
+    cfg = ai_config()
+    configured = str(getattr(settings, "AETHER_AI_VL_MODEL", "") or "").strip()
+    installed = {m["name"] for m in server_models()}
+    candidates = ([configured] if configured else []) + VL_MODEL_FALLBACKS
+    for cand in candidates:
+        if not cand:
+            continue
+        if cand in installed:
+            return cand
+        if any(i.startswith(cand.split(":")[0] + ":") for i in installed):
+            return cand
+    return None
+
+
+def vision_completion(image_path: str | None = None, prompt: str = "",
+                      *, image_b64: str | None = None, max_tokens: int = 400) -> dict:
+    """One vision turn against the local VL model (Ollama /v1/chat/completions
+    with an image_url message part). Returns {"description","next_action",...}
+    shaped only by the model itself — callers parse defensively.
+
+    Raises ApiError(503) when no VL model is installed / server unreachable —
+    callers (operator SDK, scout OCR) are expected to degrade.
+    """
+    import base64
+    import mimetypes
+
+    import httpx
+
+    cfg = ai_config()
+    _validate_local_url(cfg["base_url"])
+    model = resolve_vl_model()
+    if not model:
+        raise ApiError(503, "ai_vision_unavailable",
+                       "No vision model is installed. Run: ollama pull qwen2.5-vl:7b")
+    if image_b64 is None and image_path:
+        with open(image_path, "rb") as fh:
+            image_b64 = base64.b64encode(fh.read()).decode()
+    if not image_b64:
+        raise ApiError(400, "ai_vision_no_image", "No image provided.")
+    mime = mimetypes.guess_type(image_path or "x.png")[0] or "image/png"
+    payload = {
+        "model": model,
+        "messages": [{
+            "role": "user",
+            "content": prompt or "Describe this screenshot.",
+            "images": [image_b64],
+        }],
+        "temperature": 0.2,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    try:
+        resp = httpx.post(f"{cfg['base_url']}/v1/chat/completions", json=payload,
+                          timeout=cfg["timeout"])
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(503, "ai_unavailable", "Local vision model is not responding.") from exc
+    if resp.status_code >= 400:
+        raise ApiError(502, "ai_model_error", f"VL model error {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    try:
+        text = (data["choices"][0]["message"].get("content") or "").strip()
+    except (KeyError, IndexError):
+        text = ""
+    out = {"model": model, "raw": text}
+    parsed = extract_json(text)
+    if isinstance(parsed, dict):
+        out.update(parsed)  # structured replies (operator SDK) surface directly
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# full-cycle simulation helper (offline-capable)
+# --------------------------------------------------------------------------------------
+
+def model_inventory() -> dict:
+    """Which of the four compose-pulled models are actually installed — used
+    by the smoke script and /api/v1/cc/status to verify the docker auto-pull."""
+    installed = {m["name"] for m in server_models()}
+    wanted = {
+        "logic": getattr(settings, "AETHER_AI_MODEL", "") or "qwen2.5:7b-instruct",
+        "vision": str(getattr(settings, "AETHER_AI_VL_MODEL", "") or "qwen2.5-vl:7b"),
+        "psych": "llama3:8b-instruct-fp16",
+        "embed": getattr(settings, "AETHER_AI_EMBED_MODEL", "") or "nomic-embed-text",
+    }
+    def _present(name: str) -> bool:
+        return name in installed or any(i.startswith(name.split(":")[0] + ":") for i in installed)
+    return {role: {"wanted": name, "installed": _present(name)} for role, name in wanted.items()}

@@ -340,7 +340,6 @@ class SandboxBooking(TimeStamped):
     attendee_email = models.CharField(max_length=255, blank=True, default="")
     answers = models.JSONField(default=dict)
     source = models.CharField(max_length=24, default="api")  # api|agent|playground
-    created_by_connector = models.ForeignKey(McpConnector, null=True, blank=True, on_delete=models.SET_NULL, related_name="sandbox_bookings")
 
     class Meta:
         db_table = "dev_sandbox_bookings"

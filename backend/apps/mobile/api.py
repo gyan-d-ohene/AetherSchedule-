@@ -42,6 +42,7 @@ from apps.accounts.api import user_dict
 from apps.accounts.models import User
 from apps.mobile import services
 from apps.mobile.models import (
+    UserPost,
     BusinessProfile,
     BusinessReview,
     BookingCode,
@@ -641,6 +642,17 @@ def booking_create(request):
                         title=f"New booking for {et.name}",
                         body=f"{user.display_name or user.email} booked {et.name}.",
                         data={"org": et.org.slug})
+    # --- Outcome AI: attribute this booking to its tracked link (if any) ---
+    try:
+        from apps.growth import outcome as outcome_svc
+
+        token = outcome_svc.extract_outcome_token(request)
+        if token:
+            booking_ref = str((data or {}).get("id") or (data or {}).get("booking_id") or "")
+            outcome_svc.record_lead(et.org, token, ref=booking_ref, meta={"event_type": et.name})
+            outcome_svc.record_booking(et.org, token, booking_ref=booking_ref)
+    except Exception:  # noqa: BLE001 — attribution must never break booking
+        pass
     return data, 201
 
 
@@ -687,6 +699,7 @@ def business_post_create(request, slug=None):
     ONLY businesses may publish. The caller must be an active member of the
     org; the post is attributed to the org, never the personal account."""
     user = _current_user(request)
+    _require_business_account(user)  # Business side is verified-only (Directive 4)
     slug = (slug or request.POST.get("org_slug") or "").strip()
     org = _org_for_slug(slug)
     _require_org_role(user, org)
@@ -722,6 +735,15 @@ def business_post_create(request, slug=None):
         height=max(0, min(8192, int(request.POST.get("height") or 0) or 0)),
     )
     BusinessProfile.objects.filter(org=org).update(post_count=F("post_count") + 1)
+    # --- Self-Driving Profile: attaching a topic publishes it (mobile channel) ---
+    topic_id = (request.POST.get("topic_id") or "").strip()
+    if topic_id:
+        try:
+            from apps.growth.topics import attach_topic_to_post
+
+            attach_topic_to_post(org, topic_id, post)
+        except Exception:  # noqa: BLE001 — topic linkage is best-effort
+            pass
     # notify followers (push + persisted notifications, capped for large orgs)
     follower_ids = list(Follow.objects.filter(org=org, notifications_enabled=True)
                         .values_list("user_id", flat=True)[:500])
@@ -960,3 +982,150 @@ def device_unregister(request):
     token = (request.json or {}).get("token") or ""
     deleted, _ = DeviceToken.objects.filter(user=user, token=token).delete()
     return {"deleted": bool(deleted)}
+
+
+# --------------------------------------------------------------------------------------
+# two-sided architecture (Directive 4)
+# --------------------------------------------------------------------------------------
+
+def _require_business_account(user) -> None:
+    """The Business side unlocks ONLY after web-based verification."""
+    if getattr(user, "account_type", "consumer") != "business":
+        raise ApiError(403, "business_account_required",
+                       "This feature is exclusive to verified business accounts. "
+                       "Verify your business on the web to unlock it.")
+
+
+@api_route(methods=("POST",), auth="user", rate="10/300")
+def business_verify(request):
+    """Web-based verification completion: caller must own an organization
+    with at least one active bookable service. Flips the shared identity to
+    `business` (same JWT session, new account_type claim on next refresh)."""
+    user = _current_user(request)
+    org = Organization.objects.filter(owner=user, status="active").first()
+    if not org:
+        raise ApiError(400, "no_organization",
+                       "Create your business profile on the web before verifying.")
+    has_service = EventType.objects.filter(org=org, status="active").exists()
+    if not has_service:
+        raise ApiError(400, "no_services",
+                       "Add at least one bookable service to your business, then verify.")
+    user.account_type = "business"
+    from aether_shared.utils import utcnow as _utcnow
+
+    user.business_verified_at = _utcnow()
+    user.save(update_fields=["account_type", "business_verified_at", "updated_at"])
+    audit("mobile.business_verified", actor_id=str(user.id), org_id=str(org.id),
+          request=request)
+    return {"user": user_dict(user), "mode": _mode_context(user),
+            "account_type": "business",
+            "note": "Re-login or refresh your session to receive the updated JWT claim."}
+
+
+@api_route(methods=("POST",), auth="user", rate="10/300")
+def me_post_create(request):
+    """Consumer "Me"-side post: video/text ONLY. Any URL field is stripped by
+    design — external links and CTAs are Business-account exclusives."""
+    user = _current_user(request)
+    video = request.FILES.get("video")
+    if video is None:
+        raise ApiError(400, "missing_field", "A 'video' file is required.")
+    try:
+        video_rel = services.save_media(video, kind="video")
+    except ValueError as exc:
+        raise ApiError(400, "invalid_media", str(exc)) from None
+    thumbnail = request.FILES.get("thumbnail")
+    thumb_rel = ""
+    if thumbnail is not None:
+        try:
+            thumb_rel = services.save_media(thumbnail, kind="thumbnail")
+        except ValueError as exc:
+            raise ApiError(400, "invalid_media", str(exc)) from None
+    try:
+        duration = max(0, min(600, int(request.POST.get("duration_seconds") or 0)))
+    except (TypeError, ValueError):
+        duration = 0
+    post = UserPost.objects.create(
+        user=user, caption=(request.POST.get("caption") or "")[:2200],
+        video=video_rel, thumbnail=thumb_rel, duration_seconds=duration)
+    return {"post": {"id": str(post.id), "caption": post.caption,
+                     "video": services.media_url(post.video),
+                     "thumbnail": services.media_url(post.thumbnail),
+                     "created_at": post.created_at.isoformat()}}, 201
+
+
+@api_route(methods=("GET",), auth="user", rate="120/60")
+def me_posts(request):
+    user = _current_user(request)
+    qs = UserPost.objects.filter(user=user, status="active")
+    items = [{"id": str(p.id), "caption": p.caption,
+              "video": services.media_url(p.video),
+              "views": p.views, "likes": p.like_count,
+              "created_at": p.created_at.isoformat()} for p in qs[:50]]
+    return {"items": items, "total": len(items)}
+
+
+@api_route(methods=("POST",), auth="user", rate="30/300")
+def business_ad_create(request, slug=None):
+    """Ad Post: clickable CTA + pricing + advanced metadata. BUSINESS-ONLY —
+    requires both a verified business account and an active org membership."""
+    user = _current_user(request)
+    _require_business_account(user)
+    slug = (slug or request.POST.get("org_slug") or "").strip()
+    org = _org_for_slug(slug)
+    _require_org_role(user, org, roles=("org_admin", "team_manager"))
+    from apps.billing.tiers import UpgradeRequired
+    from apps.growth import gating as growth_gating
+
+    try:
+        growth_gating.require(org, "ad_posts")
+    except UpgradeRequired:
+        raise ApiError(402, "subscription_required",
+                       "Ad Posts require a paid plan. Upgrade to Growth or higher.",
+                       details={"upgrade_url": "/pricing",
+                                "tier": growth_gating.active_tier(org)}) from None
+    video = request.FILES.get("video")
+    if video is None:
+        raise ApiError(400, "missing_field", "A 'video' file is required.")
+    try:
+        video_rel = services.save_media(video, kind="video")
+    except ValueError as exc:
+        raise ApiError(400, "invalid_media", str(exc)) from None
+    thumbnail = request.FILES.get("thumbnail")
+    thumb_rel = ""
+    if thumbnail is not None:
+        try:
+            thumb_rel = services.save_media(thumbnail, kind="thumbnail")
+        except ValueError as exc:
+            raise ApiError(400, "invalid_media", str(exc)) from None
+    try:
+        duration = max(0, min(600, int(request.POST.get("duration_seconds") or 0)))
+    except (TypeError, ValueError):
+        duration = 0
+    try:
+        promo_price = max(0, min(100000_00, int(request.POST.get("promo_price_cents") or 0)))
+    except (TypeError, ValueError):
+        promo_price = 0
+    post = VideoPost.objects.create(
+        org=org, caption=(request.POST.get("caption") or "")[:2200],
+        video=video_rel, thumbnail=thumb_rel, duration_seconds=duration,
+        event_type=None, published_by=user, is_ad=True,
+        cta_label=(request.POST.get("cta_label") or "Learn more")[:40],
+        cta_url=(request.POST.get("cta_url") or "")[:500],
+        promo_price_cents=promo_price,
+        promo_currency=(request.POST.get("promo_currency") or org.currency or "USD")[:8],
+        promo_text=(request.POST.get("promo_text") or "")[:120])
+    # --- Outcome AI: route the CTA through a tracked link when possible ---
+    if post.cta_url:
+        try:
+            from apps.growth.outcome import ensure_link, link_public_url
+
+            link = ensure_link(org, post.cta_url, label=f"ad:{post.id}", post=post)
+            post.cta_url = link_public_url(link)
+            post.save(update_fields=["cta_url", "updated_at"])
+        except Exception:  # noqa: BLE001 — attribution must never break publishing
+            pass
+    BusinessProfile.objects.filter(org=org).update(post_count=F("post_count") + 1)
+    audit("mobile.ad_post_published", actor_id=str(user.id), org_id=str(org.id),
+          target_type="video_post", target_id=str(post.id), request=request)
+    return {"post": services.post_dict(post, viewer=user)}, 201

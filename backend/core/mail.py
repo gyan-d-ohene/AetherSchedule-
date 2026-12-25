@@ -107,28 +107,14 @@ def queue_email(
 ) -> None:
     """Route a transactional email.
 
-    Novu configured (NOVU_API_KEY) -> trigger the matching Novu workflow; Novu
-    owns the email channel (Resend / SendGrid / SES / SMTP configured in the
-    Novu dashboard). On any Novu error the outbox path is used instead, so
-    mail still arrives. Without Novu, the outbox event is sent by
-    process_outbox through EMAIL_PROVIDER (smtp | resend | sendgrid).
+    Lean-stack note: delivery goes through the platform outbox and the SMTP
+    backend configured in settings (EMAIL_*). Third-party mail APIs (Novu,
+    Resend, SendGrid) were removed in the platform evolution — one message
+    sender, swap providers without touching business logic (see
+    core/message_sender.py for the unified channel API).
     """
     from apps.platform.models import OutboxEvent
 
-    if not attachments:
-        from core.notifications import EVENT_MAP, is_configured, safe_trigger
-
-        if is_configured():
-            workflow = EVENT_MAP.get(key, key.replace("_", "-"))
-            result = safe_trigger(
-                workflow,
-                subscriber_id=user_id or to_email,
-                payload=context or {},
-                email=to_email,
-                transaction_id=_dedupe_id(key, to_email, context),
-            )
-            if result.get("status") == "triggered":
-                return
     OutboxEvent.objects.create(
         event_type="email.send",
         payload={
@@ -155,7 +141,10 @@ def load_template(key: str, locale: str) -> dict[str, str]:
 
 def send_email_now(*, key: str, to_email: str, context: dict[str, Any], locale: str = "en",
                    attachments: list[dict] | None = None) -> None:
-    """Synchronous send used by the outbox consumer (and eager tests)."""
+    """Synchronous send used by the outbox consumer (and eager tests).
+
+    SMTP via the Django email backend — the platform's only email transport
+    since the lean-stack migration."""
     import base64
 
     from django.core.mail import EmailMessage
@@ -165,14 +154,6 @@ def send_email_now(*, key: str, to_email: str, context: dict[str, Any], locale: 
     subject = render_template(tpl["subject"], ctx)
     body_text = render_template(tpl["body_text"], ctx)
     body_html = render_template_html(tpl["body_html"], ctx)
-
-    provider = os.environ.get("EMAIL_PROVIDER", "smtp").strip().lower()
-    if provider == "resend":
-        _send_resend(subject, to_email, body_text, body_html, attachments)
-        return
-    if provider == "sendgrid":
-        _send_sendgrid(subject, to_email, body_text, body_html, attachments)
-        return
 
     msg = EmailMessage(
         subject=subject,
@@ -186,8 +167,8 @@ def send_email_now(*, key: str, to_email: str, context: dict[str, Any], locale: 
 
 
 def _dedupe_id(key: str, to_email: str, context: dict | None) -> str:
-    """Stable idempotency key so Novu (and our outbox consumer) collapse
-    duplicate sends from webhook/task retries for the same logical event."""
+    """Stable idempotency key so the outbox consumer collapses duplicate
+    sends from webhook/task retries for the same logical event."""
     import hashlib
     import json
 
@@ -202,58 +183,3 @@ def _site_name() -> str:
         return get_setting("site_name", "AetherSchedule")
     except Exception:
         return "AetherSchedule"
-
-
-# --- direct email API providers ---------------------------------------------
-
-
-def _send_resend(subject: str, to_email: str, body_text: str, body_html: str,
-                 attachments: list[dict] | None = None) -> None:
-    """Resend REST API (https://resend.com/docs/api-reference)."""
-    import httpx
-
-    api_key = os.environ.get("RESEND_API_KEY", "")
-    if not api_key:
-        raise RuntimeError("EMAIL_PROVIDER=resend requires RESEND_API_KEY.")
-    payload: dict = {
-        "from": settings.DEFAULT_FROM_EMAIL,
-        "to": [to_email],
-        "subject": subject,
-        "text": body_text,
-    }
-    if body_html:
-        payload["html"] = body_html
-    if attachments:
-        payload["attachments"] = [
-            {"filename": a["name"], "content": a["content_b64"]} for a in attachments]
-    resp = httpx.post("https://api.resend.com/emails",
-                      headers={"Authorization": f"Bearer {api_key}"}, json=payload, timeout=20.0)
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Resend send failed ({resp.status_code}): {resp.text[:200]}")
-
-
-def _send_sendgrid(subject: str, to_email: str, body_text: str, body_html: str,
-                   attachments: list[dict] | None = None) -> None:
-    """SendGrid v3 Mail Send (https://docs.sendgrid.com/api-reference/mail-send)."""
-    import httpx
-
-    api_key = os.environ.get("SENDGRID_API_KEY", "")
-    if not api_key:
-        raise RuntimeError("EMAIL_PROVIDER=sendgrid requires SENDGRID_API_KEY.")
-    content = [{"type": "text/plain", "value": body_text}]
-    if body_html:
-        content.append({"type": "text/html", "value": body_html})
-    payload = {
-        "personalizations": [{"to": [{"email": to_email}]}],
-        "from": {"email": settings.DEFAULT_FROM_EMAIL},
-        "subject": subject,
-        "content": content,
-    }
-    if attachments:
-        payload["attachments"] = [
-            {"filename": a["name"], "content": a["content_b64"], "type": a.get("mime", "application/octet-stream")}
-            for a in attachments]
-    resp = httpx.post("https://api.sendgrid.com/v3/mail/send",
-                      headers={"Authorization": f"Bearer {api_key}"}, json=payload, timeout=20.0)
-    if resp.status_code >= 400:
-        raise RuntimeError(f"SendGrid send failed ({resp.status_code}): {resp.text[:200]}")

@@ -1,34 +1,18 @@
-# AetherSchedule V4 — Engineering Backlog
+# AetherSchedule V1 — Engineering Backlog
 
-This file is the repository engineering backlog. It groups implementation
-work into numbered tasks and workstreams spanning the customer application,
-organization operations, developer platform, operator console, and shared
-infrastructure. Task descriptions and status values are planning metadata;
-they are not independent test evidence.
+This file is the repository engineering backlog. It groups implementation work into numbered tasks. Task descriptions and status values are planning metadata.
 
 **Status semantics:**
 
 | Status | Meaning |
 | --- | --- |
-| `VERIFIED` | The task was marked as implemented and its acceptance criteria were reviewed during the referenced development cycle. This status does not imply that the current package has passed a fresh test run. |
+| `VERIFIED` | Implemented and acceptance criteria reviewed. |
 | `IMPLEMENTED` | Functionality exists; acceptance criteria not yet independently re-checked. |
 | `IN_PROGRESS` | Active work. |
-| `BLOCKED` | Cannot proceed without an external dependency (credentials, infrastructure, decision). |
-| `NOT_STARTED` | Work that has not been implemented. A file, route, or user-interface control alone does not satisfy an acceptance criterion. |
+| `BLOCKED` | Cannot proceed without an external dependency. |
+| `NOT_STARTED` | Work that has not been implemented. |
 
-A task counts as implemented only when the required behavior exists — a
-model without a migration, a route without authorization, or a user-interface
-control without a working backend does not satisfy the acceptance criteria.
-Tasks describing placeholder analytics, simulated payment success, or workflow
-editors without an execution service are recorded as `(planned)` with their
-design dependencies; they are not represented as delivered capabilities in
-the product documentation.
-
-Priorities: `P0` = release blocker, `P1` = next release, `P2` = near-term,
-`P3` = backlog.
-
-
-## 1. Repository architecture (ARCH)
+Priorities: `P0` = release blocker, `P1` = next release, `P2` = near-term, `P3` = backlog.
 
 | ID | Workstream | Feature | Technical implementation | Dependencies | Priority | Completion criteria | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -656,28 +640,3 @@ Priorities: `P0` = release blocker, `P1` = next release, `P2` = near-term,
 
 
 ---
-
-## Summary
-
-**Total tasks: 500** — VERIFIED: 314, IMPLEMENTED: 0, IN_PROGRESS: 0, BLOCKED: 0, NOT_STARTED: 186.
-
-The counts above are computed from the table statuses. Known blocked items
-(external TLS certificates, third-party provider credentials for live
-SMS/WhatsApp/Novu sends, payment-provider decisions) are recorded with their
-exact dependency in the task row — no task is blocked by undocumented dependencies.
-
-## Historical verification notes for the 4.1 cycle
-
-Commands executed against the shipped tree (all passing):
-
-- `python3 manage.py check` — public and control settings modules (0 issues)
-- `python3 manage.py makemigrations --check --dry-run` — no pending model changes
-- `npm run typecheck` and `npm run build` — frontend (strict TS, production bundle)
-- `npm run build` — operator console
-- `tsc -p tsconfig.json --noEmit` — TypeScript SDK
-- `python3 -m compileall` — backend, engine, shared, scripts
-
-External infrastructure (PostgreSQL 16 container, Redis 7, Docker image
-builds, live provider credentials) was not available in the packaging
-environment; the corresponding validations are recorded as limitations in
-RELEASE_NOTES.md rather than claimed as passed.

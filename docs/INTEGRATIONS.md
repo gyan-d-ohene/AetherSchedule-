@@ -1,4 +1,4 @@
-# AetherSchedule V4 — Integration Reference
+# AetherSchedule V1 — Integration Reference
 
 AetherSchedule integrates with external providers through OAuth, provider
 APIs, inbound webhooks, and notification adapters. Each provider-dependent
@@ -137,7 +137,7 @@ including `booking-confirmation`, `booking-reminder`,
 `booking-cancellation`, `booking-rescheduled`, `team-invitation`,
 `account-security`, `welcome`, `email-verification`, `password-reset`, and
 `organisation-notification`. The `booking-payment-link` and `payment-succeeded`
-identifiers remain in the mapping for compatibility; the current V4 package does
+identifiers remain in the mapping for compatibility; the current V1 package does
 not implement an end-to-end payment workflow.
 
 * With `NOVU_API_KEY`, `queue_email()` attempts to trigger the matching Novu
@@ -174,7 +174,7 @@ obligation or enable payment-required bookings in production until checkout,
 provider verification, transaction reconciliation, refunds, and recovery are
 implemented and tested as one end-to-end workflow.
 
-`PAYSTACK_SECRET_KEY` is not supported by this V4 package. Remove obsolete
+`PAYSTACK_SECRET_KEY` is not supported by this V1 package. Remove obsolete
 values from deployment secret stores unless a separate service consumes them.
 
 ## 6. Integration catalog in the application

@@ -75,6 +75,15 @@ class User(AbstractBaseUser, PermissionsMixin):
         help_text="Control-plane role. Only meaningful when is_platform_admin=True.")
     is_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    # --- two-sided identity (Directive 4) -----------------------------------
+    # consumer: the "Me" side (social feed, booking, chat). business: unlocked
+    # after web-based business verification — unlocks the Business tab, AI,
+    # ad posts and external profile links. Carried in the JWT `account_type`
+    # claim so both sides share one session.
+    ACCOUNT_TYPE_CHOICES = (("consumer", "Consumer"), ("business", "Business"))
+    account_type = models.CharField(max_length=10, choices=ACCOUNT_TYPE_CHOICES,
+                                    default="consumer", db_index=True)
+    business_verified_at = models.DateTimeField(null=True, blank=True)
     is_suspended = models.BooleanField(default=False)
     suspended_at = models.DateTimeField(null=True, blank=True)
     suspension_reason = models.CharField(max_length=255, blank=True, default="")

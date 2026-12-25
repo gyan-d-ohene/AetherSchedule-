@@ -144,14 +144,7 @@ def _direct_booking(poll, winner, host):
 def _notify_poll_result(poll, winner) -> None:
     from apps.platform.models import OutboxEvent
 
-    from core.integrations.video import provision_room
-
     booking = poll.booking
-    if booking:
-        join_url, _ = provision_room(booking)
-        if join_url and not booking.location_value:
-            booking.location_value = join_url
-            booking.save(update_fields=["location_value"])
     for participant in poll.participants or []:
         email = participant.get("email")
         if not email:

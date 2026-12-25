@@ -43,6 +43,10 @@ urlpatterns = [
     path("event-types/<uuid:event_type_id>/slots", api.event_type_slots),
     # business console
     path("business/<slug:slug>/posts", api.business_post_create),
+    path("business/<slug:slug>/ads", api.business_ad_create),
+    path("business/verify", api.business_verify),
+    path("me/posts", api.me_posts),
+    path("me/posts/create", api.me_post_create),
     path("business/posts/<uuid:post_id>/delete", api.business_post_delete),
     path("business/<slug:slug>/story", api.business_story_create),
     path("business/<slug:slug>/dashboard", api.business_dashboard),

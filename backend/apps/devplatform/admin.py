@@ -13,7 +13,6 @@ from apps.devplatform.models import (
     AppUsageDaily,
     ChangelogEntry,
     CircuitBreakerState,
-    ConsentRecord,
     Coupon,
     DeveloperProfile,
     EventSchema,
@@ -21,53 +20,16 @@ from apps.devplatform.models import (
     JwtSigningKey,
     MaintenanceWindow,
     MarketplaceInstall,
-    McpActionLog,
-    McpConnector,
-    OAuthAccessToken,
-    OAuthApplication,
-    OAuthGrant,
     OveragePeriod,
     PayoutEntry,
-    PendingConfirmation,
     QuotaAlert,
     RetryPolicy,
     SchedulingLink,
-    SandboxBooking,
     SlotHold,
     StatusIncident,
     UptimeSample,
     UsageHour,
-    WebhookEventOutbox,
 )
-
-
-@admin.register(OAuthApplication)
-class OAuthApplicationAdmin(admin.ModelAdmin):
-    list_display = ("name", "org", "client_id", "app_type", "status", "is_verified", "install_count")
-    search_fields = ("name", "client_id", "org__name")
-    list_filter = ("status", "app_type", "is_verified")
-
-    def get_exclude(self, request, obj=None):
-        return ("client_secret_hash", "client_secret_enc")
-
-
-@admin.register(OAuthAccessToken)
-class OAuthAccessTokenAdmin(admin.ModelAdmin):
-    list_display = ("id", "application", "user", "token_prefix", "token_type", "mode", "expires_at", "revoked_at")
-    search_fields = ("application__name", "user__email", "token_prefix")
-    list_filter = ("token_type", "mode")
-
-    def get_exclude(self, request, obj=None):
-        return ("token_hash", "refresh_hash", "previous_token_hash")
-
-
-@admin.register(OAuthGrant)
-class OAuthGrantAdmin(admin.ModelAdmin):
-    list_display = ("application", "user", "scopes", "expires_at", "consumed_at")
-    search_fields = ("user__email", "application__name")
-
-    def get_exclude(self, request, obj=None):
-        return ("code_hash",)
 
 
 @admin.register(JwtSigningKey)
@@ -77,16 +39,6 @@ class JwtSigningKeyAdmin(admin.ModelAdmin):
 
     def get_exclude(self, request, obj=None):
         return ("private_enc",)
-
-
-@admin.register(McpConnector)
-class McpConnectorAdmin(admin.ModelAdmin):
-    list_display = ("name", "org", "status", "agent_kind", "require_confirmation", "bookings_created", "last_used_at")
-    search_fields = ("name", "org__name")
-    list_filter = ("status", "agent_kind")
-
-    def get_exclude(self, request, obj=None):
-        return ("token_hash", "token_enc", "slack_signing_secret_enc")
 
 
 @admin.register(ApiRequestLog)
@@ -100,12 +52,6 @@ class ApiRequestLogAdmin(admin.ModelAdmin):
 class UsageHourAdmin(admin.ModelAdmin):
     list_display = ("org", "hour", "endpoint_group", "calls", "errors", "mode")
     search_fields = ("org__name",)
-
-
-@admin.register(ConsentRecord)
-class ConsentRecordAdmin(admin.ModelAdmin):
-    list_display = ("subject", "subject_name", "actor_type", "action", "created_at")
-    list_filter = ("subject", "action")
 
 
 @admin.register(DeveloperProfile)
@@ -182,14 +128,6 @@ admin.site.register(QuotaAlert,
                     list_display=("org", "threshold", "period_start", "used_calls", "included_calls"))
 admin.site.register(IdempotencyRecord,
                     list_display=("key", "endpoint", "response_status", "expires_at"))
-admin.site.register(McpActionLog,
-                    list_display=("connector", "action", "result_status", "booking_id", "created_at"),
-                    list_filter=("result_status",))
-admin.site.register(PendingConfirmation,
-                    list_display=("connector", "expires_at", "consumed_at"))
-admin.site.register(SandboxBooking,
-                    list_display=("org", "event_type_name", "start", "status", "source"),
-                    list_filter=("source", "status"))
 admin.site.register(SchedulingLink,
                     list_display=("slug", "org", "event_type", "max_uses", "uses", "expires_at"))
 admin.site.register(SlotHold,
@@ -197,7 +135,5 @@ admin.site.register(SlotHold,
 admin.site.register(Coupon,
                     list_display=("code", "org", "kind", "value", "active", "redemptions", "max_redemptions"),
                     search_fields=("code",))
-admin.site.register(WebhookEventOutbox,
-                    list_display=("org", "event", "delivered", "attempts", "available_at"))
 admin.site.register(RetryPolicy,
                     list_display=("name", "max_attempts", "is_default"))

@@ -152,12 +152,10 @@ def load_ui_snapshot(user, session_id: str) -> dict | None:
 
 PROVIDERS = {
     "smtp": "EMAIL",
-    "twilio_sms": "SMS",
-    "whatsapp": "WHATSAPP",
-    "aether_ai": "AI",
+    "message_sender": "MESSAGING",
+    "deepseek": "AI",
     "google_oauth": "OAUTH",
-    "zoom": "OAUTH",
-    "nango": "OAUTH",
+    "linkedin": "LINKEDIN",
 }
 
 
@@ -176,18 +174,38 @@ def test_provider(provider: str) -> dict:
                 return {"ok": True, "detail": f"connected to {host}:{port}"}
         except OSError as exc:
             return {"ok": False, "error": "connection_failed", "detail": str(exc)}
-    if provider == "aether_ai":
-        # Aether AI is the platform's own LOCAL open-weight model — no API key
-        # exists by design. The health test just verifies the local inference
-        # server (Ollama) is up and at least one model is installed.
-        from core.local_ai import ai_health
+    if provider == "deepseek":
+        # DeepSeek API — the platform's ONLY AI provider since the lean-stack
+        # migration. The health test verifies the key is configured and the
+        # account responds to a /models probe.
+        from core.deepseek_client import ai_health
 
         health = ai_health()
         if health["online"]:
             return {"ok": True,
-                    "detail": f"local model online: {health['model']} ({len(health['models_installed'])} installed)"}
+                    "detail": f"deepseek online: {health['model']} ({len(health['models_installed'])} models)"}
+        if not health["api_key_configured"]:
+            return {"ok": False, "error": "not_configured",
+                    "detail": "DEEPSEEK_API_KEY is not set — add it in the administrator panel (Configuration → AI)."}
         return {"ok": False, "error": "connection_failed",
-                "detail": f"no local model reachable at {health['base_url']} — start Ollama and run: ollama pull {health['configured_model']}"}
+                "detail": f"DeepSeek API not responding at {health['base_url']} — verify the key and network egress."}
+    if provider == "linkedin":
+        # LinkedIn API — the fifth (operator-owned) external API: house
+        # research, daily topics, profile audits. Connectivity = the OAuth
+        # token resolves a member profile.
+        from core.linkedin import health as linkedin_health
+
+        h = linkedin_health()
+        if h["connected"]:
+            return {"ok": True,
+                    "detail": f"linkedin connected as {h['profile'].get('name') or 'member'}"}
+        if not h["token_present"]:
+            return {"ok": False, "error": "not_configured",
+                    "detail": "LINKEDIN_ACCESS_TOKEN is not set — complete the OAuth flow in "
+                              "Configuration → LinkedIn (auth-url → paste ?code=)."}
+        return {"ok": False, "error": "connection_failed",
+                "detail": "LinkedIn token present but the /v2/userinfo probe failed — the token "
+                          "may have expired; refresh it or redo the OAuth flow."}
     if provider == "redis":
         try:
             rc.cfg_redis().ping()

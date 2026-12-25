@@ -27,7 +27,7 @@ from django.db import models
 
 from aether_shared.utils import utcnow
 
-from core.local_ai import EMBED_DIM
+from core.deepseek_client import EMBED_DIM
 
 
 def _default_vector() -> list[float]:

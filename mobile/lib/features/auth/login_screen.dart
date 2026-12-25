@@ -2,11 +2,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api_client.dart';
 import '../../state/auth_controller.dart';
+import '../../core/config.dart';
 import '../redeem/code_redeem.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -107,6 +109,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     : const Text('Sign in'),
               ),
               const SizedBox(height: 10),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.g_mobiledata, size: 28),
+                label: const Text('Continue with Google',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                onPressed: _busy ? null : _signInWithGoogle,
+              ),
+              const SizedBox(height: 10),
               OutlinedButton(
                 onPressed: () => context.push('/register'),
                 child: const Text('Create an account'),
@@ -122,3 +131,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 }
+
+  /// Google-only social login (Directive 8). The OAuth dance completes on the
+  /// web host; the callback page hands the single-use exchange code back to
+  /// the app via deep link, which finishes the normal JWT session.
+  Future<void> _signInWithGoogle() async {
+    final base = AetherConfig.baseUrl;
+    final url = Uri.parse('$base/accounts/google/login/');
+    try {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error =
+            'Could not open Google sign-in. Make sure Google OAuth is configured.');
+      }
+    }
+  }

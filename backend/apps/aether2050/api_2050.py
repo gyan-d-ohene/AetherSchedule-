@@ -56,7 +56,7 @@ from apps.aether2050.models import (
 from apps.aether2050.trust import rescore_identity, rescore_org
 from apps.aether2050.wallet import EscrowError, get_or_create_wallet, topup, wallet_dict
 from apps.devplatform.v1 import DevApiError, cursor_paginate, dev_route
-from apps.devplatform.webhooks_v2 import emit_event
+from apps.devplatform.eventbus import emit_event
 
 MAX_SUPERPOSITION_CANDIDATES = 5  # axioms.caps
 # Aether 2050 access is evaluated by the active policy and entitlement checks.

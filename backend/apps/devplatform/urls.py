@@ -1,26 +1,22 @@
 """Developer Platform URL routing (all mounted at /api/v1/dev/... plus /mcp).
 
 Sections
-  A. developer resource API (credential auth: sk_ / aoat_ / amcp_)
+  A. developer resource API (credential auth: sk_ API keys)
   B. dashboard management API (user JWT + RBAC)
-  C. OAuth2 (public + consent)
-  D. MCP server
   E. public DX/ops endpoints (openapi, meta, status, changelog, manifests)
+
+OAuth2, MCP connectors, developer webhooks and the legacy app marketplace
+were removed in the platform evolution — connectors are now third-party
+Docker products distributed through apps.marketplace (Directive 3).
 """
 from django.urls import path
 
 from apps.devplatform import (
     api_billing,
-    api_control,
-    api_integrations,
     api_keys,
-    api_marketplace,
-    api_mcp,
     api_mgmt,
-    api_oauth,
     api_ops,
     api_resources,
-    api_webhooks,
 )
 from apps.aether2050 import api_2050
 
@@ -134,62 +130,12 @@ mgmt_urls = [
     path("management/keys/<uuid:key_id>", api_keys.key_detail),
     path("management/keys/<uuid:key_id>/rotate", api_keys.key_rotate),
     path("management/keys/<uuid:key_id>/usage", api_keys.key_usage),
-    # webhooks v2
-    path("management/webhooks", api_webhooks.webhooks_collection),
-    path("management/webhooks/<uuid:webhook_id>", api_webhooks.webhook_detail),
-    path("management/webhooks/<uuid:webhook_id>/deliveries", api_webhooks.webhook_deliveries),
-    path("management/webhooks/<uuid:webhook_id>/deliveries/<uuid:delivery_id>/resend", api_webhooks.webhook_resend),
-    path("management/webhooks/<uuid:webhook_id>/ping", api_webhooks.webhook_ping),
-    # MCP/AI connectors
-    path("management/connectors", api_mgmt.connectors_collection),
-    path("management/connectors/<uuid:connector_id>", api_mgmt.connector_detail),
-    path("management/connectors/<uuid:connector_id>/regenerate", api_mgmt.connector_regenerate),
-    path("management/connectors/<uuid:connector_id>/actions", api_mgmt.connector_actions),
-    path("management/consent-ledger", api_mgmt.consent_ledger),
-    # marketplace apps
-    path("management/apps", api_marketplace.apps_collection),
-    path("management/apps/<uuid:app_id>", api_marketplace.app_detail),
-    path("management/apps/<uuid:app_id>/installs", api_marketplace.app_installs),
-    path("management/apps/<uuid:app_id>/analytics", api_marketplace.app_analytics),
-    path("management/installs/<uuid:install_id>/uninstall", api_marketplace.app_uninstall),
-    path("management/payouts", api_marketplace.payouts_list),
-    path("management/profile", api_marketplace.developer_profile_view),
     # dashboards
     path("management/request-logs", api_mgmt.request_logs),
     path("management/usage", api_mgmt.usage_dashboard),
     path("management/graphql", api_mgmt.graphql_playground),
     path("management/playground/seed", api_mgmt.playground_seed),
     path("management/onboarding", api_mgmt.onboarding_checklist),
-]
-
-# ----------------------------------------------------------------------------------
-# C. OAuth2
-# ----------------------------------------------------------------------------------
-
-oauth_urls = [
-    path("oauth/token", api_oauth.oauth_token),
-    path("oauth/introspect", api_oauth.oauth_introspect),
-    path("oauth/revoke", api_oauth.oauth_revoke),
-    path("oauth/authorize", api_oauth.oauth_authorize),
-    path("oauth/consent", api_oauth.oauth_consent),
-    path("oauth/consent-preview", api_marketplace.consent_screen_data),
-]
-
-# ----------------------------------------------------------------------------------
-# D. MCP server
-# ----------------------------------------------------------------------------------
-
-mcp_urls = [
-    path("mcp", api_mcp.mcp_endpoint),
-]
-
-# ----------------------------------------------------------------------------------
-# D2. Slack connector + widget config
-# ----------------------------------------------------------------------------------
-
-integration_urls = [
-    path("integrations/slack", api_integrations.slack_events),
-    path("widget/config", api_integrations.widget_config),
 ]
 
 # ----------------------------------------------------------------------------------
@@ -209,8 +155,7 @@ public_urls = [
     path("changelog", api_ops.changelog),
     path("changelog/rss", api_ops.changelog_rss),
     path("circuit-breakers", api_ops.circuit_breakers_view),
-    path("directory", api_marketplace.directory),
     path("axioms", api_2050.axioms_view),  # 2050: public machine-readable constitution
 ]
 
-urlpatterns = resource_urls + mgmt_urls + oauth_urls + mcp_urls + integration_urls + public_urls
+urlpatterns = resource_urls + mgmt_urls + public_urls

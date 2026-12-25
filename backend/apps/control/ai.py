@@ -1,8 +1,8 @@
-"""Operator AI — Aether local-model chat with tool-calling, autonomous mode, approvals.
+"""Operator AI — DeepSeek chat with tool-calling, autonomous mode, approvals.
 
-The copilot runs on the platform's OWN open-weight model served locally
-(Ollama-compatible endpoint, configured via AETHER_AI_BASE_URL in the platform
-administrator panel). There is no external AI provider and no AI API key.
+The copilot runs on the DeepSeek API (the platform's only AI provider since
+the lean-stack migration; DEEPSEEK_API_KEY is managed from the administrator
+panel, Configuration → AI).
 
 Security model:
   * Read tools run inline — they only query the same aggregates the console
@@ -285,14 +285,15 @@ def set_ai_mode(mode: str, auto_approve_max_risk: int, operator) -> dict:
 
 
 def ai_status() -> dict:
-    from core.local_ai import ai_health
+    from core.deepseek_client import ai_health
 
     health = ai_health()
     return {
         "configured": health["online"],
         "provider": health["provider"],
         "model": health["model"] or health["configured_model"],
-        "external_api_key": False,
+        "external_api_key": health["external_api_key"],
+        "api_key_configured": health["api_key_configured"],
         **ai_mode(),
     }
 
@@ -339,9 +340,8 @@ def _tool_def_specs() -> list[dict]:
 
 
 def _chat_model(messages: list[dict]) -> dict:
-    """Chat completion against the platform's own LOCAL open-weight model
-    (core.local_ai)."""
-    from core.local_ai import chat_completion
+    """Chat completion via the DeepSeek API (core.deepseek_client)."""
+    from core.deepseek_client import chat_completion
 
     return chat_completion(messages, tools=_tool_def_specs(), temperature=0.2)
 
@@ -432,7 +432,7 @@ def run_turn(thread, operator, user_content: str) -> dict:
     Persists messages; executes read tools inline; persists action proposals.
     Returns {"reply": str, "actions": [action_dict...]}.
 
-    Runs on the platform's own LOCAL open-weight model (core.local_ai).
+    Runs on the DeepSeek API (core.deepseek_client).
     Setting AETHER_AI_MODE="mock" forces the deterministic offline provider
     (used by the test-suite and offline demos).
     """
@@ -440,12 +440,12 @@ def run_turn(thread, operator, user_content: str) -> dict:
 
     use_mock = (getattr(settings, "AETHER_AI_MODE", "") or "") == "mock"
     if not use_mock:
-        from core.local_ai import server_models
+        from core.deepseek_client import ai_health
 
-        if not server_models():
+        if not ai_health()["online"]:
             raise ApiError(503, "ai_not_configured",
-                           "The local Aether AI model is not reachable. Start Ollama and pull the "
-                           "configured model (AETHER_AI_MODEL) to enable the operator copilot.")
+                           "DeepSeek is not reachable. Set DEEPSEEK_API_KEY in the administrator "
+                           "panel (Configuration → AI) to enable the operator copilot.")
 
     ControlAiMessage.objects.create(thread=thread, role="user", content=user_content[:8000])
     history = [

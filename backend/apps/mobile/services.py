@@ -138,6 +138,12 @@ def post_dict(p: VideoPost, *, viewer=None) -> dict:
         "following": following,
         "bookable": bool(p.event_type_id),
         "event_type_id": str(p.event_type_id) if p.event_type_id else None,
+        # Ad Post metadata — business-only; CTA renders only on ad posts
+        "is_ad": getattr(p, "is_ad", False),
+        "cta": ({"label": p.cta_label, "url": p.cta_url,
+                 "price": p.promo_price_cents / 100.0 if p.promo_price_cents else None,
+                 "currency": p.promo_currency, "promo_text": p.promo_text}
+                if getattr(p, "is_ad", False) and p.cta_url else None),
         "created_at": p.created_at.isoformat(),
         "business": business_dict(p.org, viewer=viewer),
         "category": profile.category,

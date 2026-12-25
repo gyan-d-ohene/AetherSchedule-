@@ -351,6 +351,27 @@ class AetherApi {
     });
   }
 
+  /// Ad Post (BUSINESS-ONLY, Directive 4): clickable CTA + pricing metadata.
+  Future<dynamic> publishAd(String slug, XFileLike video, XFileLike? thumbnail,
+      {String caption = '', String ctaLabel = 'Learn more',
+      String ctaUrl = '', int promoPriceCents = 0,
+      String promoCurrency = 'USD', String promoText = '',
+      int durationSeconds = 0}) async {
+    return client.upload('/business/$slug/ads', {
+      'video': MultipartFile.fromBytes(video.bytes, filename: video.name),
+      if (thumbnail != null)
+        'thumbnail': MultipartFile.fromBytes(thumbnail.bytes, filename: thumbnail.name),
+    }, fields: {
+      'caption': caption,
+      'cta_label': ctaLabel,
+      'cta_url': ctaUrl,
+      'promo_price_cents': promoPriceCents,
+      'promo_currency': promoCurrency,
+      'promo_text': promoText,
+      'duration_seconds': durationSeconds,
+    });
+  }
+
   Future<dynamic> publishStory(String slug, XFileLike media, {String kind = 'image'}) async {
     return client.upload('/business/$slug/story', {
       'media': MultipartFile.fromBytes(media.bytes, filename: media.name),

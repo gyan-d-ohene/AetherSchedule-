@@ -2,11 +2,11 @@
 
 ## Scope
 
-This guide covers upgrades of an existing AetherSchedule deployment to the V4 source package, database-migration policy, and recovery considerations. Back up the database, bootstrap store, and required file volumes before applying any release.
+This guide covers upgrades of an existing AetherSchedule deployment to the V1 source package, database-migration policy, and recovery considerations. Back up the database, bootstrap store, and required file volumes before applying any release.
 
-## 1. V4 compatibility changes
+## 1. V1 compatibility changes
 
-The V4 package standardizes the application-facing organization and developer access-profile name as `Standard`. Historical values remain in existing database records for backward compatibility and are normalized by the entitlement resolver at the application boundary.
+The V1 package standardizes the application-facing organization and developer access-profile name as `Standard`. Historical values remain in existing database records for backward compatibility and are normalized by the entitlement resolver at the application boundary.
 
 The package includes migration `orgs.0006_standard_access_profile_default`, which updates the organization model's choices and default for newly created rows. It does not rewrite existing organization plan values. The application does not expose a public pricing catalogue through the current public-site API; legacy pricing records are deactivated by the seed command.
 
@@ -54,7 +54,7 @@ These are historical migration notes. Confirm the actual source and database sta
 
 ## 5. Rollback considerations
 
-A code rollback is safe only when the older application version is compatible with the database schema and persisted data written by the newer version. The V4 standard-profile migration is additive and does not rewrite existing organization identifiers, but this does not imply that every future migration is backward-compatible.
+A code rollback is safe only when the older application version is compatible with the database schema and persisted data written by the newer version. The V1 standard-profile migration is additive and does not rewrite existing organization identifiers, but this does not imply that every future migration is backward-compatible.
 
 Before rolling back:
 

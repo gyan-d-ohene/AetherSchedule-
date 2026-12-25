@@ -1,10 +1,10 @@
 # Deployment Guide
 
-> **V5 NOTE — Operator console retired.** The `/ctl/*` control plane, the separate
+> **V1 NOTE — Operator console retired.** The `/ctl/*` control plane, the separate
 > control server (`config.control_settings` / `config.control_wsgi`) and the React console
 > were consolidated into the hardened **Django administrator panel**
 > (`apps.control.admin_site`, mounted at `DJANGO_ADMIN_URL`). Any section below describing
-> `/ctl/…` routes or the console host describes the pre-V5 architecture and is retained for
+> `/ctl/…` routes or the console host describes the pre-V1 architecture and is retained for
 > historical reference only.
 
 ## 1. Scope and prerequisites

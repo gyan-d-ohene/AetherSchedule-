@@ -54,17 +54,30 @@ app.conf.beat_schedule = {
         "task": "platform.scheduled_reports_runner",
         "schedule": 300.0,
     },
-    "integrations-token-refresh": {
-        "task": "platform.integrations_token_refresh",
+    # --- platform evolution queues ---------------------------------------------------
+    "support-email-poll": {
+        "task": "support.poll_email",
+        "schedule": 60.0,
+    },
+    "support-escalation-sweep": {
+        "task": "support.follow_up_escalations",
+        "schedule": 900.0,
+    },
+    "billing-credit-expiry": {
+        "task": "billing.expire_credits",
         "schedule": 300.0,
     },
-    "integrations-delta-sync": {
-        "task": "platform.integrations_delta_sync",
-        "schedule": 120.0,
+    "billing-usage-digest": {
+        "task": "billing.daily_usage_digest",
+        "schedule": crontab(minute=5),
     },
-    "integrations-workflow-sweep": {
-        "task": "platform.workflows_sweep",
-        "schedule": 300.0,
+    "cc-research-queue": {
+        "task": "cc.research_queue",
+        "schedule": crontab(minute=15),
+    },
+    "marketplace-escrow-release": {
+        "task": "marketplace.release_escrow",
+        "schedule": crontab(hour=2, minute=20),
     },
     "aether-x-autonomous": {
         "task": "platform.aether_x_autonomous",
@@ -109,10 +122,6 @@ app.conf.beat_schedule = {
         "schedule": 3600.0,
     },
     # --- v3.2 developer platform ---
-    "devplatform-webhook-retry-sweep": {
-        "task": "devplatform.webhook_retry_sweep",
-        "schedule": 30.0,  # signed v2 deliveries: exponential backoff + DLQ
-    },
     "devplatform-usage-flush": {
         "task": "devplatform.usage_flush",
         "schedule": 300.0,  # Redis metering counters -> hourly rollups
@@ -166,5 +175,44 @@ app.conf.beat_schedule = {
     "mobile-feed-maintenance": {
         "task": "mobile.feed_maintenance",
         "schedule": crontab(hour=4, minute=20),  # daily: prune old feed impressions
+    },
+    # --- Growth Engine (Self-Driving Profile, radar, predictive, outcome) ---
+    "growth-daily-topics": {
+        "task": "growth.daily_topics",
+        "schedule": crontab(minute=25, hour="*"),  # hourly sweep; per-org topic_hour_utc
+    },
+    "growth-radar-sweep": {
+        "task": "growth.radar_sweep",
+        "schedule": crontab(hour=6, minute=40),  # daily competitor digest
+    },
+    "growth-predictive-rebuild": {
+        "task": "growth.predictive_rebuild",
+        "schedule": crontab(minute=45),  # hourly: relearn slots + reschedule topics
+    },
+    "growth-profile-audits": {
+        "task": "growth.profile_audits",
+        "schedule": crontab(hour=5, minute=20, day_of_week="sat"),  # weekly audit sweep
+    },
+    "growth-outcome-rollup": {
+        "task": "growth.outcome_rollup",
+        "schedule": crontab(hour=5, minute=5, day_of_week="mon"),  # weekly revenue narrative
+    },
+    # --- Customer Close × LinkedIn (house growth, internal) ---
+    "cc-linkedin-daily-topic": {
+        "task": "cc.linkedin_daily_topic",
+        "schedule": crontab(hour=6, minute=30),  # the house account's daily post
+    },
+    "cc-linkedin-profile-audit": {
+        "task": "cc.linkedin_profile_audit",
+        "schedule": crontab(hour=6, minute=50, day_of_week="sun"),  # weekly house audit
+    },
+    "cc-linkedin-research-queue": {
+        "task": "cc.linkedin_research_queue",
+        "schedule": crontab(minute=35),  # hourly: enrich queued leads
+    },
+    # --- Support handoff: keep the one-tap queue ready ---
+    "support-handoff-suggestions": {
+        "task": "support.handoff_suggestion_sweep",
+        "schedule": crontab(minute="10,25,40,55"),  # every 15 minutes
     },
 }

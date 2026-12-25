@@ -146,10 +146,9 @@ API responses.
   TypeScript SDK type check, and an Nginx template render with `nginx -t`. The
   repository's `scripts/devplatform_smoke.py` and
   `scripts/aether2050_smoke.py` are deployment smoke tests, not substitutes for
-  the CI test suite. This V4 packaging pass did not execute those CI jobs.
+  the CI test suite. This V1 packaging pass did not execute those CI jobs.
 * Backups: `pg_dump` custom format with retention; restore drill documented in
   DEPLOYMENT.md (`pg_restore.sh --yes` + post-restore migrate + healthz).
-
 
 ## The operator control plane (admin.aetherschedule.com)
 
@@ -207,7 +206,7 @@ Env knobs: `AETHER_AI_BASE_URL` (must be a local/private inference host; remote
 hosts are rejected unless `AETHER_AI_ALLOW_REMOTE=true`), `AETHER_AI_MODEL`,
 `CONTROL_IP_ALLOWLIST`, `CONTROL_TOKEN_TTL_MINUTES`, `CONTROL_SESSION_MAX_HOURS`,
 `CONTROL_COOKIE_SECURE` (set in production TLS), `CONTROL_HOST`.
-The AI runs on the platform's own local open-weight weights (Ollama) — there is
+The AI runs on the platform's own local open-weight weights (DeepSeek) — there is
 no external AI provider credential anywhere in the stack, and no conversation
 data ever leaves the host.
 
@@ -301,7 +300,6 @@ handlers, wildcard CORS configuration, or embedded production credentials.
 These observations are based on source review and do not establish that no
 other issues exist. Test the deployed configuration and every externally
 reachable path.
-
 
 ## Release validation and known limitations
 

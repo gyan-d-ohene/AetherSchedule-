@@ -8,11 +8,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl procps gettext-base xmlsec1 \
+        curl procps gettext-base xmlsec1 espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+
+# Optional heavy OSS stack (Coqui XTTS v2 voice cloning etc.) — opt-in build:
+#   docker compose build --build-arg INSTALL_CC_HEAVY=1
+# The voice engine degrades gracefully (espeak-ng -> tone) when skipped.
+ARG INSTALL_CC_HEAVY=0
+COPY backend/requirements-cc-heavy.txt /app/backend/requirements-cc-heavy.txt
+RUN if [ "$INSTALL_CC_HEAVY" = "1" ]; then \
+        pip install --no-cache-dir -r /app/backend/requirements-cc-heavy.txt; \
+    fi
 
 COPY shared /app/shared
 COPY backend /app/backend

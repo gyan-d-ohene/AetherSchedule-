@@ -15,8 +15,6 @@ from apps.platform.models import (
     PricingPlan,
     ScheduledReport,
     SystemSetting,
-    Webhook,
-    WebhookDelivery,
 )
 
 
@@ -52,18 +50,6 @@ class PricingPlanAdmin(admin.ModelAdmin):
 @admin.register(CmsTestimonial)
 class CmsTestimonialAdmin(admin.ModelAdmin):
     list_display = ("author", "org_name", "is_published", "sort_order")
-
-
-@admin.register(Webhook)
-class WebhookAdmin(admin.ModelAdmin):
-    list_display = ("org", "url", "is_active", "created_at")
-    readonly_fields = ("secret_hash",)
-
-
-@admin.register(WebhookDelivery)
-class WebhookDeliveryAdmin(admin.ModelAdmin):
-    list_display = ("webhook", "event_type", "response_status", "attempts", "delivered_at")
-    readonly_fields = ("payload", "response_body")
 
 
 @admin.register(ApiKey)
@@ -118,38 +104,12 @@ from apps.platform.models import (  # noqa: E402
     AetherAutonomousRule,
     AetherChatMessage,
     AetherChatSession,
-    CalendarSyncState,
-    ConnectedAccount,
     ExternalBusyBlock,
-    IntegrationErrorLog,
     MigrationImport,
     SmsUsage,
     WhatsAppSession,
     WorkflowRun,
 )
-
-
-@admin.register(ConnectedAccount)
-class ConnectedAccountAdmin(admin.ModelAdmin):
-    list_display = ("provider", "org", "user", "provider_email", "status", "source", "last_health_at")
-    search_fields = ("provider_email", "org__name", "user__email")
-    list_filter = ("provider", "status", "source")
-
-    def get_exclude(self, request, obj=None):
-        return ("access_token_enc", "refresh_token_enc")
-
-
-@admin.register(IntegrationErrorLog)
-class IntegrationErrorLogAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "provider", "kind", "org", "message")
-    search_fields = ("provider", "kind", "org__name")
-    list_filter = ("provider", "kind")
-
-
-@admin.register(CalendarSyncState)
-class CalendarSyncStateAdmin(admin.ModelAdmin):
-    list_display = ("account", "external_calendar_id", "name", "is_primary", "check_conflicts", "last_synced_at")
-    search_fields = ("external_calendar_id", "name")
 
 
 @admin.register(ExternalBusyBlock)

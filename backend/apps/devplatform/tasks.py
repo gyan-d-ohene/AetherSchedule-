@@ -89,41 +89,6 @@ def rotate_jwt_signing_keys() -> dict:
     return summary
 
 
-@shared_task(name="devplatform.deliver_webhook_v2")
-def deliver_webhook_v2(delivery_id: str) -> bool:
-    """Signed delivery for one v2 WebhookDelivery row (feature 5-7)."""
-    from apps.platform.models import WebhookDelivery
-
-    from apps.devplatform.webhooks_v2 import attempt_delivery
-
-    delivery = WebhookDelivery.objects.select_related("webhook").filter(id=delivery_id).first()
-    if not delivery or delivery.delivered_at or delivery.status == "dead":
-        return False
-    if not delivery.webhook.is_active:
-        return False
-    result = attempt_delivery(delivery)
-    return bool(result["delivered"])
-
-
-@shared_task(name="devplatform.webhook_retry_sweep")
-def webhook_retry_sweep() -> dict:
-    """Re-drive failed deliveries whose next_retry_at is due (feature 7)."""
-    from apps.platform.models import WebhookDelivery
-
-    from apps.devplatform.webhooks_v2 import attempt_delivery
-
-    due = list(WebhookDelivery.objects.filter(status="failed", delivered_at__isnull=True,
-                                              next_retry_at__lte=utcnow())
-               .select_related("webhook")[:200])
-    delivered = 0
-    for d in due:
-        if not d.webhook.is_active:
-            continue
-        result = attempt_delivery(d)
-        delivered += 1 if result["delivered"] else 0
-    return {"attempted": len(due), "delivered": delivered}
-
-
 @shared_task(name="devplatform.usage_flush")
 def usage_flush() -> dict:
     """Redis hour buckets → dev_usage_hours rollups (feature 70)."""

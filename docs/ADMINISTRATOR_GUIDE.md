@@ -1,8 +1,8 @@
-# Platform Administration Guide (V5 — Django administrator panel)
+# Platform Administration Guide (V1 — Django administrator panel)
 
 ## Purpose and boundary
 
-Since V5, ALL platform administration lives in the hardened Django administrator panel
+Since V1, ALL platform administration lives in the hardened Django administrator panel
 (`apps.control.admin_site`, mounted at `DJANGO_ADMIN_URL`, default `django-admin/`). The
 separate operator console and its `/ctl/*` JWT realm are retired: there is one admin site,
 one auth realm (Django sessions), and one audit trail.

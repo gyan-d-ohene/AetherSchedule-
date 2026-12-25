@@ -11,6 +11,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ai_api.dart';
 import '../../core/api_client.dart';
@@ -299,6 +300,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       ),
       body: SafeArea(
         child: Column(children: [
+          _UsageBanner(status: _status),
           Expanded(
             child: _bubbles.isEmpty
                 ? _EmptyState(onTap: _send)
@@ -806,5 +808,93 @@ class _MemorySheetState extends State<_MemorySheet> {
       default:
         return Icons.lightbulb_outline;
     }
+  }
+}
+
+// --------------------------------------------------------------------------------------
+// AI usage transparency banner (Directive 6): 75% yellow · 90% orange ·
+// 100% hard block with one-click top-up. Never silently fail.
+// --------------------------------------------------------------------------------------
+
+class _UsageBanner extends StatefulWidget {
+  final AiStatus? status;
+  const _UsageBanner({this.status});
+
+  @override
+  State<_UsageBanner> createState() => _UsageBannerState();
+}
+
+class _UsageBannerState extends State<_UsageBanner> {
+  AiUsage? _usage;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final api = ProviderScope.containerOf(context).read(aetherAiApiProvider);
+      final usage = await api.ai.usage();
+      if (mounted) setState(() => _usage = usage);
+    } catch (_) {
+      // usage endpoint unavailable — banner stays hidden (non-blocking)
+    }
+  }
+
+  Future<void> _buyCredits() async {
+    try {
+      final api = ProviderScope.containerOf(context).read(aetherAiApiProvider);
+      final url = await api.ai.topup(requests1k: 1);
+      if (url.isNotEmpty && mounted) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Top-up failed: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = _usage;
+    if (u == null || u.warningLevel == 'none' || !u.aiEnabled && u.usedTokens == 0) {
+      return const SizedBox.shrink();
+    }
+    final Color color = switch (u.warningLevel) {
+      'yellow' => const Color(0xFFF59E0B),
+      'orange' => const Color(0xFFF97316),
+      _ => const Color(0xFFEF4444),
+    };
+    final String text = switch (u.warningLevel) {
+      'yellow' =>
+        'You\'ve used ${(u.usedPct * 100).round()}% of your monthly AI allowance.',
+      'orange' =>
+        'Only ${u.remainingTokens} tokens remaining. Upgrade or top up?',
+      _ => u.tokensMonth == 0 && u.tier == 'free'
+          ? 'AI is a business feature — upgrade your plan to unlock the assistant.'
+          : 'Monthly AI allowance used. Top up credits to continue.',
+    };
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          border: Border.all(color: color, width: 1),
+          borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        Expanded(
+            child: Text(text,
+                style: TextStyle(color: color, fontSize: 12.5, height: 1.3))),
+        TextButton(
+          onPressed: u.warningLevel == 'yellow' ? null : _buyCredits,
+          child: Text(u.warningLevel == 'blocked' ? 'Top up' : 'Upgrade',
+              style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    );
   }
 }

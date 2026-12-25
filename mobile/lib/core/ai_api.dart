@@ -38,6 +38,53 @@ class AiStatus {
       );
 }
 
+/// Real-time AI consumption snapshot (Directive 6): tokens used vs plan
+/// allowance, tiered warning level, projected exhaustion, top-up balance.
+class AiUsage {
+  final String tier;
+  final bool aiEnabled;
+  final int usedTokens;
+  final int tokensMonth;
+  final int remainingTokens;
+  final double usedPct;
+  final String warningLevel; // none | yellow | orange | blocked
+  final int creditsRemaining;
+  final String upgradeUrl;
+  final String topupUrl;
+  final String message;
+
+  const AiUsage({
+    required this.tier,
+    required this.aiEnabled,
+    required this.usedTokens,
+    required this.tokensMonth,
+    required this.remainingTokens,
+    required this.usedPct,
+    required this.warningLevel,
+    required this.creditsRemaining,
+    required this.upgradeUrl,
+    required this.topupUrl,
+    this.message = '',
+  });
+
+  factory AiUsage.fromJson(Map<String, dynamic> json) {
+    final j = (json['usage'] ?? json) as Map<String, dynamic>;
+    return AiUsage(
+      tier: (j['tier'] ?? 'free') as String,
+      aiEnabled: j['ai_enabled'] == true,
+      usedTokens: (j['used_tokens'] as num?)?.toInt() ?? 0,
+      tokensMonth: (j['tokens_month'] as num?)?.toInt() ?? 0,
+      remainingTokens: (j['remaining_tokens'] as num?)?.toInt() ?? 0,
+      usedPct: (j['used_pct'] as num?)?.toDouble() ?? 0,
+      warningLevel: (j['warning_level'] ?? 'none') as String,
+      creditsRemaining: (j['credits_remaining'] as num?)?.toInt() ?? 0,
+      upgradeUrl: (j['upgrade_url'] ?? '/pricing') as String,
+      topupUrl: (j['topup_url'] ?? '/pricing?topup=1') as String,
+      message: (j['message'] ?? '') as String,
+    );
+  }
+}
+
 class AiTurn {
   final String conversationId;
   final String reply;
@@ -185,6 +232,19 @@ class AetherAiApi {
 
   Future<void> forgetAllMemories() =>
       client.post('/ai/memories/forget-all', body: {});
+  // --- usage transparency + top-ups (Directive 6) ---------------------------
+
+  Future<AiUsage> usage() async {
+    final data = await client.get('/billing/ai/usage');
+    return AiUsage.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// One-click top-up: returns the Paystack hosted checkout URL.
+  Future<String> topup({int requests1k = 1}) async {
+    final data = await client.post('/billing/ai/topup',
+        body: {'requests_1k': requests1k});
+    return ((data as Map<String, dynamic>)['checkout_url'] ?? '') as String;
+  }
 }
 
 final aetherAiApiProvider = Provider<AetherAiApi>((ref) {

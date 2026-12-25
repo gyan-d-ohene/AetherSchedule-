@@ -103,6 +103,16 @@ class VideoPost(models.Model):
     booking_clicks = models.PositiveIntegerField(default=0)
     status = models.CharField(max_length=12, choices=STATUSES, default="active", db_index=True)
     pinned = models.BooleanField(default=False)
+    # --- Ad Posts (BUSINESS-ONLY feature, Directive 4): clickable CTA,
+    # pricing and advanced metadata. Consumer "Me"-side posts never carry
+    # external links — that guarantee is enforced in the API layer.
+    is_ad = models.BooleanField(default=False, db_index=True)
+    cta_label = models.CharField(max_length=40, blank=True, default="")
+    cta_url = models.CharField(max_length=500, blank=True, default="")
+    promo_price_cents = models.PositiveIntegerField(default=0)
+    promo_currency = models.CharField(max_length=8, default="USD")
+    promo_text = models.CharField(max_length=120, blank=True, default="")
+    ad_meta = models.JSONField(default=dict, blank=True)
     published_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(default=utcnow, editable=False, db_index=True)
 
@@ -330,3 +340,32 @@ class FeedImpression(models.Model):
 
     class Meta:
         db_table = "mobile_feed_impressions"
+
+
+class UserPost(models.Model):
+    """Consumer "Me"-side post (Directive 4): TikTok-style productivity
+    content from everyday users. Video/text ONLY — no external links, no
+    CTAs, no pricing (that is the Business side's exclusive feature)."""
+
+    STATUSES = (("processing", "processing"), ("active", "active"), ("hidden", "hidden"), ("removed", "removed"))
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="me_posts")
+    caption = models.CharField(max_length=2200, blank=True, default="")
+    video = models.CharField(max_length=255, blank=True, default="")
+    thumbnail = models.CharField(max_length=255, blank=True, default="")
+    duration_seconds = models.PositiveSmallIntegerField(default=0)
+    views = models.PositiveIntegerField(default=0)
+    like_count = models.PositiveIntegerField(default=0)
+    comment_count = models.PositiveIntegerField(default=0)
+    share_count = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=12, choices=STATUSES, default="active", db_index=True)
+    created_at = models.DateTimeField(default=utcnow, editable=False, db_index=True)
+
+    class Meta:
+        db_table = "mobile_user_posts"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "-created_at"], name="me_posts_user_idx")]
+
+    def __str__(self) -> str:
+        return f"me:{self.user_id}:{self.caption[:32]}"

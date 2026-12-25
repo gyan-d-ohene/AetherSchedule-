@@ -1,8 +1,8 @@
-# AetherSchedule V4 — Repository Engineering Review
+# AetherSchedule V1 — Repository Engineering Review
 
 ## 1. Purpose and scope
 
-This document records source-level observations for the V4 package. It is an
+This document records source-level observations for the V1 package. It is an
 engineering review, not a penetration-test report, certification, or statement
 that the repository contains no defects. Findings describe code paths visible in
 the repository at the time of review; behavior that depends on PostgreSQL,
@@ -50,7 +50,7 @@ does not replace deployment-specific testing:
   before delivery; private and special-use network targets are rejected by the
   shared validation path.
 - **Developer credential authorization:** read and write scope checks are
-  method-aware on the hardened developer API paths. The V4 package also
+  method-aware on the hardened developer API paths. The V1 package also
   rejects the internal wildcard scope when customer-managed API keys or OAuth
   applications submit scope lists.
 - **Agent identity binding:** agent identity resolution is constrained by
@@ -65,7 +65,7 @@ does not replace deployment-specific testing:
   published through the shared runtime-config mechanism. Services and clients
   must still be checked for propagation in the target deployment.
 
-## 4. V4 source and documentation changes
+## 4. V1 source and documentation changes
 
 This package includes the following compatibility and documentation changes:
 
@@ -110,7 +110,7 @@ This package includes the following compatibility and documentation changes:
   availability.
 - **Legacy entitlement data:** older `free`, `pro`, `business`, `scale`,
   `power`, and `enterprise` identifiers remain in selected compatibility
-  paths. They are not published pricing tiers in this V4 package.
+  paths. They are not published pricing tiers in this V1 package.
 
 ## 6. Validation requirements
 

@@ -260,8 +260,6 @@ class Booking(models.Model):
     internal_notes = models.TextField(blank=True, default="")
     management_token_hash = models.CharField(max_length=64, blank=True, default="")
     # external calendar mirror (two-way sync write-back target)
-    mirror_account = models.ForeignKey("platform.ConnectedAccount", null=True, blank=True, on_delete=models.SET_NULL, related_name="mirrored_bookings")
-    mirror_event_id = models.CharField(max_length=255, blank=True, default="")
     idempotency_key = models.CharField(max_length=100, null=True, blank=True)
     hold_expires_at = models.DateTimeField(null=True, blank=True)
     payment = models.ForeignKey("platform.PaymentRecord", null=True, blank=True, on_delete=models.SET_NULL, related_name="bookings")

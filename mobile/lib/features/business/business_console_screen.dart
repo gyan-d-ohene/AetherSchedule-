@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/aether_api.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
+import '../../state/auth_controller.dart';
 import 'widgets/dashboard_cards.dart';
 
 class BusinessConsoleScreen extends ConsumerStatefulWidget {
@@ -96,6 +97,37 @@ class _BusinessConsoleScreenState extends ConsumerState<BusinessConsoleScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Two-sided gate (Directive 4): the Business side unlocks ONLY for
+    // verified business accounts. Consumers see a verification call-to-action.
+    final auth = ref.watch(authControllerProvider).value;
+    if (auth != null && !auth.isBusiness) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Business')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.verified_user_outlined, size: 56, color: Color(0xFF6D5CFF)),
+              const SizedBox(height: 16),
+              const Text('Business accounts only',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              const Text(
+                  'Verify your business on the web, pick a plan, and the '
+                  'Business tab — analytics, AI assistant, ad posts, marketplace '
+                  'connectors — unlocks right here.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.5, height: 1.5)),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () => context.go('/profile'),
+                child: const Text('Back to Me'),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.orgSlug.replaceAll('-', ' ').toUpperCase()),

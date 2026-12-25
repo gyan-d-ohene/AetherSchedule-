@@ -1,0 +1,25 @@
+# AetherSchedule — Customer Close HEAVY optional OSS stack.
+# Installed ONLY on demand (large native dependencies):
+#   pip install -r requirements-cc-heavy.txt
+#   # or: docker compose build --build-arg INSTALL_CC_HEAVY=1
+#
+# Every package here is wrapped in try/except by the calling service:
+#   * voice_engine.py      — XTTS v2 clone -> espeak-ng -> tone fallback
+#   * discovery.py (social) — napalm/inspyder -> conservative public fetcher
+# The autonomous pipeline runs fully without this file.
+
+# Coqui TTS — XTTS v2 multilingual voice cloning ("Gyan's Voice").
+# Pulls PyTorch (~2GB). CPU-only is fine; set CC_VOICE_DIR to a volume.
+TTS>=0.22
+
+# LinkedIn / professional-network harvesters (ethics contract enforced in
+# apps/lead_scout/services/discovery.social_harvest: public pages only, no
+# login-wall bypass, robots.txt respected, rate-limited).
+# NOTE: these are niche packages — if a name is unavailable on your index,
+# keep the line commented; the built-in conservative harvester covers the use
+# case with the same data contract.
+# napalm-linkedin
+# inspyder
+
+# espeak-ng is a system package (apt install espeak-ng), not pip — it powers
+# the degraded speech backend in containers that skip Coqui TTS.

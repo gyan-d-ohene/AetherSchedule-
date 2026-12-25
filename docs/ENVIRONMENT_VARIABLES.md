@@ -57,7 +57,7 @@ at process startup or stored in the runtime configuration service.
 
 | Group | Variables |
 | --- | --- |
-| AI (Aether — local open-weight model, NO external provider) | `AETHER_AI_BASE_URL` (default `http://127.0.0.1:11434`; in Docker `http://ollama:11434`), `AETHER_AI_MODEL` (default `qwen2.5:0.5b-instruct`), `AETHER_AI_FALLBACK_MODELS` (default `llama3.2:1b`), `AETHER_AI_EMBED_MODEL` (default `nomic-embed-text`), `AETHER_AI_TEMPERATURE`, `AETHER_AI_TIMEOUT`, `AETHER_AI_ALLOW_REMOTE` (guard rail, default off), `AETHER_AI_KNOWLEDGE_TTL_HOURS` |
+| AI (Aether — local open-weight model, NO external provider) | `AETHER_AI_BASE_URL` (default `http://127.0.0.1:11434`; in Docker `http://DeepSeek:11434`), `AETHER_AI_MODEL` (default `qwen2.5:0.5b-instruct`), `AETHER_AI_FALLBACK_MODELS` (default `llama3.2:1b`), `AETHER_AI_EMBED_MODEL` (default `nomic-embed-text`), `AETHER_AI_TEMPERATURE`, `AETHER_AI_TIMEOUT`, `AETHER_AI_ALLOW_REMOTE` (guard rail, default off), `AETHER_AI_KNOWLEDGE_TTL_HOURS` |
 | Platform administration | `ADMIN_IP_ALLOWLIST` (comma-separated IPs/CIDRs; empty = loopback + private ranges), `DJANGO_ADMIN_URL` |
 | Mobile app | `MOBILE_APP_SCHEME` (default `aether`), `MOBILE_DEEP_LINK_HOST` (App Links/Universal Links host), `MOBILE_ANDROID_PACKAGE`, `MOBILE_ANDROID_CERT_SHA256` (assetlinks.json), `MOBILE_IOS_TEAM_ID`, `MOBILE_IOS_BUNDLE_ID` (AASA), `AETHER_FCM_SERVER_KEY` (optional push delivery) |
 | Calendar / video OAuth | `GOOGLE_CLIENT_ID(_SECRET)`, `MICROSOFT_CLIENT_ID(_SECRET)`, `ZOOM_CLIENT_ID(_SECRET)`, `ZOOM_WEBHOOK_SECRET` |
@@ -68,7 +68,7 @@ at process startup or stored in the runtime configuration service.
 | Social login | `GOOGLE_OAUTH_*`, `MICROSOFT_OAUTH_*`, `GITHUB_OAUTH_*`, `APPLE_OAUTH_*`, `FACEBOOK_OAUTH_*`, `LINKEDIN_OAUTH_*`, `DISCORD_OAUTH_*`, `X_OAUTH_*`, `GITLAB_OAUTH_*`, `BITBUCKET_OAUTH_*`, `AMAZON_OAUTH_*`, `SPOTIFY_OAUTH_*`, `REDDIT_OAUTH_*`, `SLACK_OAUTH_*`, `TWITCH_OAUTH_*` |
 | WhatsApp | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_API_VERSION`, `WHATSAPP_APP_SECRET` (inbound requests are rejected when it is absent) |
 
-`PAYSTACK_SECRET_KEY` is not a supported configuration variable in this V4
+`PAYSTACK_SECRET_KEY` is not a supported configuration variable in this V1
 package. The current integration API does not provide a checkout or Paystack
 webhook handler. Remove obsolete values from deployment secret stores unless
 a separate, independently maintained payment service consumes them.

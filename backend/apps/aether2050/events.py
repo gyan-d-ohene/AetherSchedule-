@@ -3,7 +3,8 @@
 New events are appended to the devplatform EVENT_REGISTRY (see the patch in
 this module's bottom: register_2050_events() is imported by devplatform.events
 at load time? No — to stay strictly additive we call it from AppConfig.ready()
-of this app). Emission goes through devplatform.webhooks_v2.emit_event so the
+of this app). Emission goes through devplatform.eventbus.emit_event (audit
+log; native webhooks were removed in the platform evolution) so the
 standard signing, retry, DLQ and schema registry all apply unchanged.
 """
 from __future__ import annotations
@@ -101,7 +102,7 @@ def register_2050_events() -> int:
 def emit_2050_event(org, event: str, payload: dict, mode: str = "live") -> None:
     """Emit through the standard signed webhook pipeline (retries + DLQ)."""
     try:
-        from apps.devplatform.webhooks_v2 import emit_event
+        from apps.devplatform.eventbus import emit_event
 
         emit_event(org, event, payload, mode=mode)
     except Exception:  # noqa: BLE001

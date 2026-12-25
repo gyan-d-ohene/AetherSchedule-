@@ -252,10 +252,13 @@ def issue_session(user: User, *, remember: bool = False, request=None) -> tuple[
         ip=_client_ip(request),
         expires_at=expires_at,
     )
+    account_type = getattr(user, "account_type", "consumer")
     refresh = issue_auth_token(typ="refresh", sub=str(user.id), ttl_seconds=refresh_days * 86400,
-                               sid=str(session.id), fam=family)
+                               sid=str(session.id), fam=family,
+                               extra={"account_type": account_type})
     access = issue_auth_token(typ="access", sub=str(user.id), ttl_seconds=access_ttl,
-                              sid=str(session.id), fam=family)
+                              sid=str(session.id), fam=family,
+                              extra={"account_type": account_type})
     UserSession.objects.filter(id=session.id).update(refresh_token_hash=hash_token(refresh))
     return access, refresh, session
 
@@ -268,10 +271,18 @@ def rotate_session_tokens(session: UserSession, request=None) -> tuple[str, str]
     refresh token no longer verifies — reuse detection applies as usual."""
     access_ttl, _days = _session_ttls()
     days_left = max(1, (session.expires_at - utcnow()).days + 1)
+    account_type = getattr(session.user, "account_type", "consumer") if getattr(session, "user", None) else "consumer"
+    if account_type == "consumer" and not getattr(session, "user", None):
+        try:
+            account_type = User.objects.filter(id=session.user_id).values_list("account_type", flat=True).first() or "consumer"
+        except Exception:  # noqa: BLE001
+            pass
     access = issue_auth_token(typ="access", sub=str(session.user_id), ttl_seconds=access_ttl,
-                              sid=str(session.id), fam=str(session.family_id))
+                              sid=str(session.id), fam=str(session.family_id),
+                              extra={"account_type": account_type})
     new_refresh = issue_auth_token(typ="refresh", sub=str(session.user_id), ttl_seconds=days_left * 86400,
-                                   sid=str(session.id), fam=str(session.family_id))
+                                   sid=str(session.id), fam=str(session.family_id),
+                                   extra={"account_type": account_type})
     session.refresh_token_hash = hash_token(new_refresh)
     session.last_seen_at = utcnow()
     session.save(update_fields=["refresh_token_hash", "last_seen_at"])

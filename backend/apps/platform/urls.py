@@ -12,16 +12,11 @@ from __future__ import annotations
 
 from django.urls import path
 
-from apps.platform import api, integrations_api, public_api
+from apps.platform import api, public_api
 
 urlpatterns = [
     # --- public API (no auth) — re-exported from apps.platform.public_api ---
     *public_api.public_urlpatterns,
-    # --- public integration surface: OAuth callback, gateway webhooks,
-    #     concierge, public polls, SSO (2.1) ---
-    *integrations_api.public_urlpatterns,
-    # --- integrations hub (2.1) ---
-    *integrations_api.urlpatterns,
     # --- notifications (user) — also exposed as /me/notifications per §accounts ---
     path("notifications", api.notifications_list),
     path("me/notifications", api.notifications_list),

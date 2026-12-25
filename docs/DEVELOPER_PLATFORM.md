@@ -247,7 +247,7 @@ docker compose exec django python manage.py migrate
 # running PostgreSQL 16 + `pip install fakeredis`; a zero exit status indicates that the smoke run completed successfully):
 python3 scripts/devplatform_smoke.py
 
-# background jobs added in v4 (config/celery.py):
+# background jobs added in V1 (config/celery.py):
 #   devplatform.rotate_jwt_signing_keys   daily 03:10  (retire 30d, revoke 90d)
 ```
 
